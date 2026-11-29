@@ -198,6 +198,30 @@ export function wouldDestroyWork(stored, incoming) {
  * read succeeds - so nothing is lost by waiting, which is the thing the old
  * comment was worried about.
  *
+ * AND THE THIRD PART, ADDED 30 Nov, WHICH IS THE ONE THAT MATTERED
+ *
+ * Olivia lost 189 dojo cards, 44 homework attempts and 34 question reports at
+ * 07:07 on 27 Nov - four and a half hours after the rules above were deployed.
+ * They did not catch it, and neither would the version before them, because the
+ * write never reached either: it arrived here, as a record that was NOT marked
+ * `_partial`, from a tab that had never written her record, and the old code
+ * ended `wouldDestroyWork(null, record)` -> `if (!stored) return ''` -> go
+ * ahead. A record built out of nothing went over a term of work and every rule
+ * said yes.
+ *
+ * So the third part is the plain statement of what this function is for: when
+ * the stored record could not be read AND this tab has never written it, there
+ * is nothing anywhere to check the write against, and an unanswerable question
+ * is not permission. It is refused.
+ *
+ * What that costs, stated honestly: a student whose very first write happens on
+ * a connection too poor to read their own record cannot save until a read
+ * succeeds. That is a wait of seconds in the usual case - the read is tried
+ * three times with backoff before it is given up on, so reaching this point
+ * means the connection is dead, and a dead connection could not have written
+ * anything either. Set against it: this is the exact permission that emptied
+ * Olivia's record.
+ *
  * @param {object} incoming    the record about to be written
  * @param {object|null} lastWritten  the last record this tab wrote, if any
  * @returns {string} why the write must not be made, or '' to go ahead
@@ -208,8 +232,36 @@ export function uncheckedWriteRefusal(incoming, lastWritten) {
     return 'the stored record could not be read, and a partial record must not '
       + 'be written as the whole document'
   }
+  if (!lastWritten || typeof lastWritten !== 'object' || !Object.keys(lastWritten).length) {
+    return 'the stored record could not be read and this tab has never written '
+      + 'it, so there is nothing to check this write against'
+  }
   const refusal = wouldDestroyWork(lastWritten, record)
   if (refusal) return `the stored record could not be read, and against what this tab last wrote, ${refusal}`
+  return ''
+}
+
+/**
+ * Whether a record may be initialised - rebuilt, seeded, migrated - at all.
+ *
+ * `loadStudentFirestore` used to answer two opposite questions with the same
+ * empty object: "this student has no document yet" and "I could not read this
+ * student's document". `initStudentData` took the second for the first on
+ * 27 Nov, decided Olivia had never been migrated, rebuilt her record out of an
+ * empty shared blob and wrote it over 189 dojo cards.
+ *
+ * It now answers null for a failed read, and this is the rule that says what to
+ * do about it: nothing. Not a seed, not a migration, not a write of any kind. A
+ * record that cannot be seen is not a record that is empty.
+ *
+ * @param {object|null|undefined} loaded  what the load returned
+ * @returns {string} why nothing may be written, or '' to go ahead
+ */
+export function initRefusal(loaded) {
+  if (loaded === null || loaded === undefined) {
+    return 'the record could not be read, so it must not be initialised or '
+      + 'rebuilt - a record that cannot be seen is not a record that is empty'
+  }
   return ''
 }
 

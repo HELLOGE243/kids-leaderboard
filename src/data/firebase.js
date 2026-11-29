@@ -1677,6 +1677,37 @@ async function joinRecord(studentId, parent) {
   return parent
 }
 
+/**
+ * A student's record, or null if it could not be read.
+ *
+ * The difference between those two answers is the whole of this function, and
+ * conflating them cost Olivia 189 dojo cards, 44 homework attempts and 34
+ * question reports on 27 Nov.
+ *
+ * An empty object means the read SUCCEEDED and the student has no document
+ * yet. That is a new account, and writing is how their first record gets made.
+ *
+ * null means the read FAILED. Their record may hold a term of work that this
+ * tab cannot see, and every safe decision downstream depends on knowing that.
+ * This used to return {} here too, and initStudentData read the empty object as
+ * an un-migrated student, rebuilt her out of an empty shared blob and wrote it
+ * over everything she had.
+ *
+ * Two further things the old version got wrong, both fixed here:
+ *
+ *   - it cached the {} it invented, and the cache check at the top treats any
+ *     object as a hit, so one failed read made the tab permanently blind to
+ *     that student for the rest of the session. Nothing is cached now, so the
+ *     next call tries again.
+ *
+ *   - it did not attach the snapshot listener on the failing path, so even a
+ *     connection that came back a second later could not tell the tab what it
+ *     had missed. The listener is attached either way now, which is what lets
+ *     a tab heal itself.
+ *
+ * @param {string} studentId
+ * @returns {Promise<object|null>} the record, {} if there is none, null if unreadable
+ */
 export async function loadStudentFirestore(studentId) {
   if (_studentCache[studentId]) return _studentCache[studentId]
   try {
@@ -1691,9 +1722,19 @@ export async function loadStudentFirestore(studentId) {
     startStudentListener(studentId)
     return _studentCache[studentId]
   } catch (e) {
-    console.warn(`Firestore: failed to load student data for ${studentId}:`, e)
-    _studentCache[studentId] = {}
-    return _studentCache[studentId]
+    console.error(`Firestore: could not read ${studentId}'s record, so nothing will be`
+      + ' initialised or written for them until a read succeeds:', e)
+    // Deliberately not cached: an invented empty record served from the cache
+    // is indistinguishable from a real one, and that is the bug.
+    delete _studentCache[studentId]
+    // Still worth listening. If the connection returns, the snapshot arrives
+    // and fills the cache without the student having to reload the page.
+    try {
+      startStudentListener(studentId)
+    } catch (e2) {
+      console.warn(`Firestore: could not listen for ${studentId}'s record either:`, e2)
+    }
+    return null
   }
 }
 

@@ -26,6 +26,7 @@ import { pickSolutionVideo } from '../utils/video.js'
 import { planImport, applyAiSplit, mergeCloze, describeCoverage } from '../utils/cleverspaceImport.js'
 import { writeStudentGroups, askTeacher, loadAskedForStudent, loadAskedForClasses, answerAsked, markAskedSeen } from './firebase.js'
 import { getFirestoreCache, saveToFirestore, isDataReady, onDataChange, onBroadcast, sendBroadcast, loadStudentFirestore, saveStudentFirestore, isStudentDataReady, getStudentCache, getStudentDataKeys, getStudentProfileKeys, subscribeLeaderboard, getLeaderboardCache, subscribeQuizStats, getQuizStatsCache, preloadStudents, getAllStudentCaches, deleteStudentFirestore, ensureQuizSetsLoaded, refreshQuizSet, loadAiExplanations, saveAiExplanation, deleteAiExplanations, clearAiExplanationCache, archiveSubmission, saveAttemptDraft, findArchivedPapers, loadArchivedSubmissions, loadAttemptDrafts, scheduleLocalMirror, getContact, saveContact, loadContacts } from './firebase.js'
+import { initRefusal } from './writeGuard.js'
 import { questionCorrectness } from './classStats.js'
 import { teacherScope, classInScope, studentInScope } from './teacherScope.js'
 
@@ -410,30 +411,54 @@ export function remarkStudentWork(studentId) {
   return changed
 }
 
+/**
+ * Makes sure a student's record exists and carries a profile, and NOTHING else.
+ *
+ * This function emptied Olivia's record at 07:07 on 27 Nov, and it is worth
+ * being exact about how, because it reads as harmless.
+ *
+ * It used to rebuild a record from the shared legacy arrays whenever the one it
+ * loaded had no `_migrated` marker. Two things made that fatal. The load
+ * returned {} for a FAILED read as well as for a student with no document, so a
+ * moment of no connection looked exactly like an un-migrated student. And
+ * buildData() manufactures an empty array for every one of those legacy keys on
+ * every load, so the rebuild copied `[]` into each of them - while any key the
+ * shared shape does not mention, `profile` and `attemptResets` among them, was
+ * simply absent from the rebuilt record and therefore deleted by the write.
+ * 189 dojo cards, 44 attempts and 34 question reports went to nothing, and the
+ * write guard could not help because its own read had failed too.
+ *
+ * The backfill is gone. It could not do anything useful any more even in
+ * principle: the migration finished long ago and appData/core holds none of
+ * those 17 arrays today - checked, all absent - so the only record it could
+ * ever produce now is an empty one. What is left only ever ADDS to the record
+ * that was loaded, which is the property that makes this safe to run on every
+ * login, which is what App.jsx does.
+ *
+ * @param {string} studentId
+ * @returns {Promise<object|null>} the record, or null if it could not be read
+ */
 export async function initStudentData(studentId) {
-  if (!studentId) return
-  let sData = await loadStudentFirestore(studentId)
-  if (sData && sData._migrated) return sData
+  if (!studentId) return null
+  const sData = await loadStudentFirestore(studentId)
 
-  const data = loadData()
-  sData = sData || {}
-  const KEYS = getStudentDataKeys()
-  for (const key of KEYS) {
-    if (!sData[key] || (Array.isArray(sData[key]) && sData[key].length === 0)) {
-      const shared = data[key]
-      if (Array.isArray(shared)) {
-        sData[key] = shared.filter(item => item.studentId === studentId)
-      } else if (typeof shared === 'object' && shared !== null && !Array.isArray(shared)) {
-        sData[key] = shared[studentId] !== undefined ? { [studentId]: shared[studentId] } : {}
-      }
-    }
+  // The read failed. Their record may hold a term of work this tab cannot see,
+  // and the one thing that must not happen now is a rebuild written over it.
+  const refusal = initRefusal(sData)
+  if (refusal) {
+    console.error(`store: ${studentId} - ${refusal}. Nothing has been written.`)
+    return null
   }
+  if (sData._migrated) return sData
 
-  const PROFILE_KEYS = getStudentProfileKeys()
+  // Only ever additive from here. A key already on the record is never
+  // replaced, and no key is ever dropped, so the worst this can do to an
+  // existing record is give it a profile it was missing.
+  const data = loadData()
   const studentProfile = (data.students || {})[studentId]
   if (studentProfile && !sData.profile) {
     sData.profile = {}
-    for (const key of PROFILE_KEYS) {
+    for (const key of getStudentProfileKeys()) {
       if (studentProfile[key] !== undefined) sData.profile[key] = studentProfile[key]
     }
   }
@@ -472,6 +497,13 @@ export async function migrateAllStudents() {
       const wasMigrated = !!(before && before._migrated)
 
       const sData = await initStudentData(id)
+      // null means the read failed. Skipped rather than counted either way:
+      // nothing was migrated and nothing may be reconciled against a record
+      // nobody can see.
+      if (sData === null) {
+        report.failed.push({ id, error: 'record could not be read; left untouched' })
+        continue
+      }
       if (wasMigrated) report.alreadyDone++
       else report.migrated++
 

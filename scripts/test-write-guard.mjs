@@ -80,10 +80,20 @@ const full = (over = {}) => ({
   ok('and the refusal says both halves of why', /could not be read/.test(refusal) && /partial/.test(refusal))
 }
 {
-  // The same partial record is fine once the stored one can be read: it is
-  // merged over it, which happens in firebase.js and never reaches this rule.
-  no('a whole record is not refused merely because the read failed',
-    uncheckedWriteRefusal(full(), null))
+  // This assertion used to read the other way round, and it was the hole that
+  // cost Olivia 189 dojo cards on 27 Nov. The belief behind it was that a
+  // record which LOOKS whole - every expected key present, not marked partial -
+  // is safe to write without anything to compare it against. Hers looked whole:
+  // 13 keys, _migrated set, _partial absent. Every array in it was empty,
+  // because it had been rebuilt from a shared blob that was empty too.
+  //
+  // Looking whole is not evidence of being current. With no stored record and
+  // nothing this tab has written, there is no evidence either way, and that is
+  // a reason to wait rather than a reason to proceed.
+  ok('a record with nothing at all to check it against is refused',
+    !!uncheckedWriteRefusal(full(), null))
+  ok('and the refusal says there was nothing to check it against',
+    /nothing to check this write against/.test(uncheckedWriteRefusal(full(), null)))
 }
 {
   // No server copy, but this tab wrote a real record earlier in the session.
@@ -95,12 +105,27 @@ const full = (over = {}) => ({
 {
   no('a record that adds work is not refused',
     uncheckedWriteRefusal(full({ _savedAt: 9000, homeworkAttempts: [1, 2, 3, 4] }), full()))
-  no('a first write for a student this tab has never written is allowed',
-    uncheckedWriteRefusal(full(), null))
+  // Also reversed on 30 Nov. A first write is exactly the shape of the write
+  // that wiped her: a tab that has written nothing, a read that failed, and a
+  // record built from whatever happened to be in hand. The write throws and
+  // goes back through the queue, so a genuinely new student saves as soon as
+  // one read succeeds - and the read is tried three times with backoff before
+  // it is given up on, so reaching here means there was no connection to save
+  // over anyway.
+  ok('a first write with no read and no history behind it waits instead',
+    !!uncheckedWriteRefusal(full(), null))
+  no('but once this tab has written the record, a record that adds work goes ahead',
+    uncheckedWriteRefusal(full({ _savedAt: 9000, homeworkAttempts: [1, 2, 3, 4] }), full()))
   // Not a crash, and not allowed either: nothing is a record, and writing it
   // over work would lose the work just as surely as a stub would.
   ok('a record that is not there at all is refused against work', !!uncheckedWriteRefusal(null, full()))
-  eq('and with nothing to lose it is not a crash', uncheckedWriteRefusal(undefined, undefined), '')
+  // Nothing on either side is still a refusal, not a crash and not a yes:
+  // writing an empty record over a record nobody can read is the whole bug.
+  ok('nothing on either side is refused rather than allowed',
+    !!uncheckedWriteRefusal(undefined, undefined))
+  eq('and it does not throw doing it', typeof uncheckedWriteRefusal(undefined, undefined), 'string')
+  ok('an empty object is not treated as a record this tab wrote',
+    !!uncheckedWriteRefusal(full(), {}))
 }
 {
   // The rule must not fire on a student who genuinely has no work yet, or
