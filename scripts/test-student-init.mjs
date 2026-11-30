@@ -387,5 +387,27 @@ const bodyOf = (src, signature) => {
   no('and the flag keys are not declared on it',
     /core: \[[^\]]*writeModeStudents/.test(fb))
 }
+const sq = String.fromCharCode(39)
+
+// --- the rollout is observable, and only during the rollout ---
+{
+  // Reading network payloads to find out which mode a write took is not a
+  // workable way to run a staged rollout, so the write path says so itself.
+  // It stays silent for every student who is not in the rollout.
+  const fb = read('../src/data/firebase.js')
+
+  ok('the write path reports which mode it chose',
+    fb.includes('write is ${plan.mode}'))
+  ok('and when it falls back it reports the reason writePlan gave',
+    fb.includes('instead of per-key, because ${plan.why}'))
+  ok('the log is gated on the configured mode, so an ordinary session logs nothing',
+    fb.includes("if (cfg.writeMode === " + sq + "per-key" + sq + ") {"))
+  ok('the config is read once and the same value is used for the plan and the log',
+    fb.includes('const cfg = writeConfig()')
+    && fb.includes('config: cfg')
+    && !fb.includes('config: writeConfig()'))
+  ok('it is console.info, not an error or a warning - nothing is wrong when it fires',
+    fb.includes('console.info(`Firestore: ${studentId} write is'))
+}
 console.log(`\n${pass} pass, ${fail} fail`)
 process.exit(fail ? 1 : 0)

@@ -1871,8 +1871,23 @@ async function writeRecord(studentId, snapshot, changedKeys) {
   const pending = { ...record }
   delete pending._partial
   const split = splitRecord(pending)
-  const plan = writePlan({ changedKeys, stored, parts: split.parts.length, config: writeConfig(), studentId })
+  const cfg = writeConfig()
+  const plan = writePlan({ changedKeys, stored, parts: split.parts.length, config: cfg, studentId })
   const scope = plan.mode === 'per-key' ? plan.keys : null
+
+  /* The one line that makes the rollout observable.
+   *
+   * Silent unless per-key writes have been asked for, so an ordinary session
+   * logs nothing at all. When they have, every write says which mode it took,
+   * and - the part that matters when something looks wrong - if it fell back to
+   * a whole-document write, the reason writePlan gave for falling back.
+   */
+  if (cfg.writeMode === 'per-key') {
+    console.info(`Firestore: ${studentId} write is ${plan.mode}`
+      + (plan.mode === 'per-key'
+        ? ` naming ${plan.keys.join(', ')}`
+        : ` instead of per-key, because ${plan.why}`))
+  }
 
   if (snapshot._partial && stored) {
     // Already folded into the stored record above. A merge only ever adds.
