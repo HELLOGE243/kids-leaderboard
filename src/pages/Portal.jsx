@@ -180,6 +180,11 @@ function Portal({ user, onLogout }) {
   const [selectedEvent, setSelectedEvent] = useState('')
   const [scoreError, setScoreError] = useState('')
   const [refresh, setRefresh] = useState(0)
+  // Coming back from the dojo or the reading room re-reads the student's record,
+  // so the portal shows the work just done rather than the counts it rendered
+  // with. Named the same as in CourseBuilder and QuizBuilder, where the two
+  // call sites below were written as though it already existed here.
+  const forceRefresh = () => setRefresh((r) => r + 1)
   const [showShop, setShowShop] = useState(false)
   // The portrait opens the collection: every sprite there is to hold, and the egg.
   // Held back while the site is in use for testing — one flag turns it on, and
