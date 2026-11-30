@@ -26,11 +26,17 @@ const UNASSIGNED_DOC = 'unassigned'
 
 const CHUNK_KEYS = {
   // Nothing may be added to this list without checking the index-entry count on
-  // appData/core first. That document is at Firestore's ceiling of 40,000 index
-  // entries - about 20,650 leaf fields, almost all of them the roster - and a
-  // PATCH adding one single field to it is refused outright with "too many index
-  // entries for entity /appData/core". A new key here would not fail at the key:
-  // it would fail every write of the shared record.
+  // appData/core first. A new key here would not fail at the key: it would fail
+  // every write of the shared record.
+  //
+  // That is not hypothetical. On 30 November this document sat at 103% of
+  // Firestore's ceiling of 40,000 index entries, and a PATCH adding one single
+  // field to it was refused outright with "too many index entries for entity
+  // /appData/core" - so no new student and no new class could be created at
+  // all. 80% of the entries were one key: a dailyGames map per child per day,
+  // which grew every day and never shrank. That history now lives in each
+  // student's own record and the roster keeps today only, which is what
+  // getDailyGameStats needs and nothing more. 41,300 entries became 9,190.
   core: ['organisations', 'teachers', 'students', 'classes', '_savedAt', 'notificationPrefs', 'smsLog', 'leaderboardSnapshots'],
   content: ['topics', 'tagLibrary', 'classGroups', 'policies', 'quizzes', 'quizAttempts', 'courses', 'quizFolders', 'writingMarks', 'questionReports', 'explanationReports', 'newsfeedPosts', 'libraryNews', 'libraryBook', 'dailyReadings'],
   activity: ['scores', 'testEvents', 'eventTemplates', 'homeworkAttempts', 'homeworkStarts', 'homeworkRedos', 'homeworkProgress', 'dailyTrivia', 'dailyPuzzles', 'triviaOutcomes'],
