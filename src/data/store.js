@@ -679,6 +679,11 @@ function mutateStudentProfile(studentId, mutateFn) {
     for (const key of Object.keys(sData.profile)) {
       if (sData.profile[key] !== before[key]) touched[key] = sData.profile[key]
     }
+    // The roster is a mirror, not a store. dailyGames is the one key that
+    // would make it the biggest thing in the database if it were mirrored
+    // whole, so it is mirrored as today only - the rule mutateDailyGames
+    // follows for the same key.
+    if ('dailyGames' in touched) touched.dailyGames = todayOnly(touched.dailyGames)
     if (Object.keys(touched).length === 0) return
     const data = loadData()
     const student = (data.students || {})[studentId]
@@ -5990,22 +5995,117 @@ export function getDailyTriviaStats() {
   return { total, correct, pct, choices, choicePcts }
 }
 
-export function getDailyGameState(studentId, gameId) {
-  const data = loadData()
-  const s = data.students[studentId]
-  if (!s) return null
+/**
+ * Today's slice of a dailyGames map, and nothing else.
+ *
+ * This is the whole of what the shared roster is allowed to keep. Why it is
+ * allowed so little is in allDailyGames below.
+ */
+function todayOnly(dailyGames) {
   const key = getTodayTriviaKey()
-  return s.dailyGames?.[key]?.[gameId] || null
+  const today = dailyGames?.[key]
+  return today ? { [key]: today } : {}
+}
+
+/**
+ * One game's state, out of the two copies there can be of it.
+ *
+ * The student's own record wins, because it is the store. The exception is
+ * the three flags that say a game is finished and paid for: if either copy
+ * has one set, the merged state has it set. A finished game that read as
+ * unfinished would be handed back to the child to play again, and `awarded`
+ * is the only thing standing between that and a second token payout for the
+ * same puzzle.
+ */
+const DAILY_GAME_TRUE_WINS = ['awarded', 'coinsAwarded', 'gameOver']
+function mergeDailyGameState(mine, shared) {
+  if (!shared) return mine || null
+  if (!mine) return shared
+  const out = { ...shared, ...mine }
+  for (const flag of DAILY_GAME_TRUE_WINS) {
+    if (mine[flag] === true || shared[flag] === true) out[flag] = true
+  }
+  return out
+}
+
+/**
+ * Every day of one student's daily-game record.
+ *
+ * Their own document holds the history - all of it, back as far as it goes.
+ * The roster holds today and only today, because a map per child per day
+ * that never shrinks is what took appData/core to 103% of Firestore's
+ * 40,000-index-entry ceiling, and over that ceiling EVERY write to it is
+ * refused: no new students, no new classes, no new courses.
+ *
+ * Both are read, and not only out of caution. A tab running the previous
+ * build writes the roster and nothing else, so during a rollout today's play
+ * can be there and not yet here.
+ */
+function allDailyGames(studentId) {
+  const prof = getStudentProfile(studentId)
+  const roster = (loadData().students || {})[studentId] || {}
+  const out = { ...(prof?.dailyGames || {}) }
+  for (const [day, games] of Object.entries(roster.dailyGames || {})) {
+    const mine = out[day]
+    if (!mine) { out[day] = games; continue }
+    const merged = { ...mine }
+    for (const [gameId, state] of Object.entries(games || {})) {
+      merged[gameId] = mergeDailyGameState(mine[gameId], state)
+    }
+    out[day] = merged
+  }
+  return out
+}
+
+/**
+ * Writes one day's game state: to the record that keeps it, and the roster
+ * that compares it.
+ *
+ * `mutateFn` is handed a dailyGames map and changes it in place. It is called
+ * once for each copy, so it must not depend on what it finds there.
+ *
+ * Deliberately NOT mutateStudentProfile. That mirrors every profile field it
+ * sees change, and for most students here the profile holds zeroes beside a
+ * roster holding the real token and coin balances - so mirroring through it
+ * would write those zeroes over the balances. Which of the two numbers is
+ * true is a separate decision, written up in NEEDS-ROB.md. This moves
+ * dailyGames and touches nothing else.
+ */
+function mutateDailyGames(studentId, mutateFn, alsoRoster = null) {
+  const sData = loadStudentData(studentId)
+  if (sData && sData._migrated) {
+    if (!sData.profile) sData.profile = {}
+    const days = { ...(sData.profile.dailyGames || {}) }
+    mutateFn(days)
+    sData.profile.dailyGames = days
+    saveStudentData(studentId, sData, ['profile'])
+  } else {
+    // Their record has not arrived on this device. The roster write below
+    // still happens, so nothing a child has just done is dropped - it is
+    // only missing from their own record, and the next load reconciles it.
+    console.warn(`store: ${studentId}'s record has not loaded - today's game state is going to the roster only`)
+  }
+  const data = loadData()
+  const student = (data.students || {})[studentId]
+  if (!student) return
+  const days = { ...(student.dailyGames || {}) }
+  mutateFn(days)
+  student.dailyGames = todayOnly(days)
+  if (alsoRoster) alsoRoster(student)
+  saveData(data)
+}
+
+export function getDailyGameState(studentId, gameId) {
+  if (!studentId) return null
+  const key = getTodayTriviaKey()
+  return allDailyGames(studentId)[key]?.[gameId] || null
 }
 
 export function saveDailyGameState(studentId, gameId, state) {
-  const data = loadData()
-  if (!data.students[studentId]) return
   const key = getTodayTriviaKey()
-  if (!data.students[studentId].dailyGames) data.students[studentId].dailyGames = {}
-  if (!data.students[studentId].dailyGames[key]) data.students[studentId].dailyGames[key] = {}
-  data.students[studentId].dailyGames[key][gameId] = state
-  saveData(data)
+  mutateDailyGames(studentId, (days) => {
+    days[key] = { ...(days[key] || {}), [gameId]: state }
+  })
 }
 
 /**
@@ -6026,19 +6126,23 @@ export function saveDailyGameState(studentId, gameId, state) {
  * tokens.
  */
 export function awardDailyGameTokens(studentId, gameId, amount) {
-  const data = loadData()
-  if (!data.students[studentId]) return false
   const key = getTodayTriviaKey()
-  const games = data.students[studentId].dailyGames?.[key]
-  if (games?.[gameId]?.awarded || games?.[gameId]?.coinsAwarded) return false
-  if (!data.students[studentId].dailyGames) data.students[studentId].dailyGames = {}
-  if (!data.students[studentId].dailyGames[key]) data.students[studentId].dailyGames[key] = {}
-  if (!data.students[studentId].dailyGames[key][gameId]) data.students[studentId].dailyGames[key][gameId] = {}
-  data.students[studentId].dailyGames[key][gameId].awarded = true
+  // The guard reads BOTH copies, through allDailyGames. Reading only the
+  // record would hand a second payout to any child whose last game was saved
+  // by a tab running the previous build, which writes the roster alone.
+  const played = allDailyGames(studentId)[key]?.[gameId]
+  if (played?.awarded || played?.coinsAwarded) return false
+  if (!(loadData().students || {})[studentId]) return false
   const gain = count(amount)
-  data.students[studentId].tokens = count(data.students[studentId].tokens) + gain
-  data.students[studentId].tokensEarned = count(data.students[studentId].tokensEarned) + gain
-  saveData(data)
+  mutateDailyGames(studentId, (days) => {
+    days[key] = { ...(days[key] || {}) }
+    days[key][gameId] = { ...(days[key][gameId] || {}), awarded: true }
+  }, (student) => {
+    // Tokens stay exactly where they are kept today. Moving a balance is not
+    // this change's business - see mutateDailyGames.
+    student.tokens = count(student.tokens) + gain
+    student.tokensEarned = count(student.tokensEarned) + gain
+  })
   return true
 }
 
@@ -6050,6 +6154,10 @@ export function awardDailyGameTokens(studentId, gameId, amount) {
  * whether it was just them. Every other daily had nothing. This reads the same
  * per-student dailyGames store they all already write to, so a game gets
  * comparative results by passing a function that says what counts as a win.
+ *
+ * This is the one reader that needs every student at once, which is why the
+ * roster keeps a copy of the day at all. It keeps TODAY only, so passing a
+ * past `dayKey` now reports nothing played rather than a historical figure.
  *
  * @param {string} gameId
  * @param {(state: object) => boolean} [didWin] defaults to the `won` flag
@@ -6086,16 +6194,18 @@ export function getDailyGameStats(gameId, didWin = (st) => !!st?.won, dayKey = n
  * @param {number} [days] how far back to look
  */
 export function getDailyGameHistory(studentId, gameId, didWin = (st) => !!st?.won, days = 120) {
-  const data = loadData()
-  const s = data.students?.[studentId]
   const empty = { streak: 0, best: 0, played: 0, wins: 0, winPct: 0, results: [] }
-  if (!s?.dailyGames) return empty
+  if (!studentId) return empty
+  // The record, not the roster. The roster holds today, so a streak read
+  // from it would be at most one day long.
+  const stored = allDailyGames(studentId)
+  if (!Object.keys(stored).length) return empty
 
   const results = []
   const d = new Date()
   for (let i = 0; i < days; i++) {
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    const st = s.dailyGames[key]?.[gameId]
+    const st = stored[key]?.[gameId]
     results.push({ day: key, state: st && st.gameOver ? st : null })
     d.setDate(d.getDate() - 1)
   }
