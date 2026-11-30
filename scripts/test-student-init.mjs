@@ -14,7 +14,9 @@
  * source, because a pure test cannot see a backfill loop coming back.
  */
 import fs from 'node:fs'
-import { initRefusal, uncheckedWriteRefusal, wouldDestroyWork, lostKeys } from '../src/data/writeGuard.js'
+import {
+  initRefusal, profileSeed, uncheckedWriteRefusal, wouldDestroyWork, lostKeys,
+} from '../src/data/writeGuard.js'
 
 let pass = 0
 let fail = 0
@@ -172,6 +174,50 @@ const bodyOf = (src, signature) => {
   const all = bodyOf(store, 'export async function migrateAllStudents')
   ok('the bulk migration skips a student whose record could not be read',
     /sData === null/.test(all))
+}
+
+
+// --- profileSeed: the balances of the two students whose profile is still gone ---
+{
+  const KEYS = ['tokens', 'tokensEarned', 'coinsSpent', 'bonusCoins', 'avatar', 'unlockedAvatars']
+  // EvelynC's roster entry, by her real figures.
+  const roster = {
+    tokens: 27, tokensEarned: 27, coinsSpent: 0, bonusCoins: 6380,
+    avatar: null, unlockedAvatars: [],
+    name: 'EvelynC', yearGroup: '5', orgId: 'x', approved: true,
+  }
+  const seed = profileSeed(roster, KEYS)
+  eq('a seeded profile carries the balances the roster holds',
+    seed, { tokens: 27, tokensEarned: 27, coinsSpent: 0, bonusCoins: 6380, avatar: null, unlockedAvatars: [] })
+  no('and nothing that is not a profile field', 'name' in seed || 'yearGroup' in seed || 'approved' in seed)
+
+  // The purchase that would have emptied her. An empty profile is the bug: the
+  // roster figure is not in hand, so the subtraction starts from zero.
+  const buy = (profile, price) => { profile.bonusCoins = (profile.bonusCoins || 0) - price; return profile }
+  eq('buying from an EMPTY profile would have left her owing coins',
+    buy({}, 250).bonusCoins, -250)
+  eq('buying from a seeded profile takes the price off what she actually has',
+    buy(profileSeed(roster, KEYS), 250).bonusCoins, 6130)
+
+  // A value of 0 or null must survive the seed, or a student who has spent
+  // nothing looks like a student whose field is missing.
+  eq('a zero is seeded rather than skipped', profileSeed({ coinsSpent: 0 }, ['coinsSpent']), { coinsSpent: 0 })
+  eq('and so is a null', profileSeed({ avatar: null }, ['avatar']), { avatar: null })
+  eq('a roster that does not exist seeds nothing rather than throwing', profileSeed(null, KEYS), {})
+  eq('and neither does a student missing from it', profileSeed(undefined, KEYS), {})
+  eq('no keys asked for means nothing seeded', profileSeed(roster, []), {})
+  eq('and no key list at all is not a crash', profileSeed(roster, undefined), {})
+}
+{
+  const prof = bodyOf(store, 'function mutateStudentProfile')
+  ok('mutateStudentProfile exists to be checked', prof.length > 0)
+  no('it no longer starts a missing profile from an empty object',
+    prof.includes('if (!sData.profile) sData.profile = {}'))
+  ok('it seeds a missing profile from the roster instead',
+    prof.includes('profileSeed(roster, getStudentProfileKeys())'))
+  ok('and it seeds before it reads the before-state, not after',
+    prof.indexOf('profileSeed') < prof.indexOf('const before'))
+  ok('and before it runs the change', prof.indexOf('profileSeed') < prof.indexOf('mutateFn('))
 }
 
 console.log(`\n${pass} pass, ${fail} fail`)

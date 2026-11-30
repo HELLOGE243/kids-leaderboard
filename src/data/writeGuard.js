@@ -266,6 +266,39 @@ export function initRefusal(loaded) {
 }
 
 /**
+ * The profile a record should start from, for a record that has none.
+ *
+ * A student's balances live in one of two places, and which one is a question
+ * about whether `profile` exists: present and it is authoritative, absent and
+ * the shared roster entry is. Two students are in the second state today
+ * because of a wipe that predates the backup window.
+ *
+ * That by itself is survivable - reads fall back to the roster. What is not is
+ * mutating a profile that is not there, which is what the app did: it created
+ * an EMPTY profile, ran the change against it, and then copied the result back
+ * over the roster. A shop purchase does `bonusCoins = (bonusCoins || 0) - price`
+ * and the roster figure is not in hand, so the child's six thousand coins
+ * become minus the price of one item. Nothing had fired yet - both their
+ * balances were still climbing normally when this was written - which is the
+ * only reason this is a fix and not another recovery.
+ *
+ * So a missing profile is seeded from the roster before anything is changed,
+ * and the seed only ever copies the keys a profile is allowed to hold.
+ *
+ * @param {object|null} rosterEntry   the student's entry in the shared roster
+ * @param {string[]} profileKeys      the keys a profile may hold
+ * @returns {object} the profile to start from; {} when there is nothing to seed
+ */
+export function profileSeed(rosterEntry, profileKeys) {
+  const from = rosterEntry && typeof rosterEntry === 'object' ? rosterEntry : {}
+  const out = {}
+  for (const key of profileKeys || []) {
+    if (from[key] !== undefined) out[key] = from[key]
+  }
+  return out
+}
+
+/**
  * What an item is, for deciding whether two copies of it are the same item.
  *
  * Every array in a record holds objects the app gives an identity of some kind,

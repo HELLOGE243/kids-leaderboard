@@ -26,7 +26,7 @@ import { pickSolutionVideo } from '../utils/video.js'
 import { planImport, applyAiSplit, mergeCloze, describeCoverage } from '../utils/cleverspaceImport.js'
 import { writeStudentGroups, askTeacher, loadAskedForStudent, loadAskedForClasses, answerAsked, markAskedSeen } from './firebase.js'
 import { getFirestoreCache, saveToFirestore, isDataReady, onDataChange, onBroadcast, sendBroadcast, loadStudentFirestore, saveStudentFirestore, isStudentDataReady, getStudentCache, getStudentDataKeys, getStudentProfileKeys, subscribeLeaderboard, getLeaderboardCache, subscribeQuizStats, getQuizStatsCache, preloadStudents, getAllStudentCaches, deleteStudentFirestore, ensureQuizSetsLoaded, refreshQuizSet, loadAiExplanations, saveAiExplanation, deleteAiExplanations, clearAiExplanationCache, archiveSubmission, saveAttemptDraft, findArchivedPapers, loadArchivedSubmissions, loadAttemptDrafts, scheduleLocalMirror, getContact, saveContact, loadContacts } from './firebase.js'
-import { initRefusal } from './writeGuard.js'
+import { initRefusal, profileSeed } from './writeGuard.js'
 import { questionCorrectness } from './classStats.js'
 import { teacherScope, classInScope, studentInScope } from './teacherScope.js'
 
@@ -627,10 +627,32 @@ function getStudentProfile(studentId) {
  * This stops the damage spreading. It does not reconcile the two sides, which
  * is a decision about whose number is true and is written up in NEEDS-ROB.md.
  */
+/**
+ * Changes a student's profile, wherever their profile currently lives.
+ *
+ * The `if (!sData.profile) sData.profile = {}` this used to open with was a
+ * loaded gun pointed at two children's balances. A record whose profile was
+ * lost in the November wipes reads its balances from the shared roster, and
+ * creating an empty profile here does not move them across - it just starts
+ * from zero, runs the change, and then copies the result back over the roster
+ * at the bottom of this function. A shop purchase computes `bonusCoins =
+ * (bonusCoins || 0) - price`, so a child with six thousand coins would have
+ * been left holding minus the price of one item.
+ *
+ * Seeding from the roster makes the two states behave the same, which is what
+ * the fallback in getStudentProfile already promises the rest of the app.
+ */
 function mutateStudentProfile(studentId, mutateFn) {
   const sData = loadStudentData(studentId)
   if (sData && sData._migrated) {
-    if (!sData.profile) sData.profile = {}
+    if (!sData.profile) {
+      const roster = (loadData().students || {})[studentId]
+      sData.profile = profileSeed(roster, getStudentProfileKeys())
+      if (Object.keys(sData.profile).length) {
+        console.info(`store: seeded ${studentId}'s missing profile from the roster `
+          + `(${Object.keys(sData.profile).length} field(s)) before changing it`)
+      }
+    }
     const before = { ...sData.profile }
     mutateFn(sData.profile)
     saveStudentData(studentId, sData)

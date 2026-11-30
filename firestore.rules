@@ -380,6 +380,17 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // What a write took away from a student's record, with the whole document
+    // as it stood before it. Written only by the onStudentDataWrite trigger,
+    // through the Admin SDK, which these rules do not apply to.
+    //
+    // Closed to every client, and this one is not merely tidiness: each alert
+    // holds one child's complete record, so a readable path here would be a way
+    // to read any student's work by waiting for them to lose some of it.
+    match /studentDataLossAlerts/{alertId} {
+      allow read, write: if false;
+    }
+
     // Anything not matched above is denied by default.
   }
 }

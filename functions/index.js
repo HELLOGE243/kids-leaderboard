@@ -363,6 +363,62 @@ exports.onStudentDataWrite = functions
     const studentId = context.params.studentId
     const after = change.after.exists ? change.after.data() : null
 
+    /* Did this write take something away?
+     *
+     * Nothing here prevents anything - by the time a trigger runs, the write
+     * has landed. It exists because every one of the five records damaged
+     * since 22 Nov was found by a child noticing something missing, days
+     * later, and for three of them the last good copy had already aged out of
+     * point-in-time recovery by the time anyone looked.
+     *
+     * So this says so immediately, and keeps the document as it stood before
+     * the write, which is what stops recovery depending on a seven-day window.
+     * It sees every write whatever made it: a tab on an old bundle, a path
+     * nobody has audited, a function, a script, an edit in the console.
+     *
+     * Wrapped whole and never rethrown. A watcher that fails must not take the
+     * leaderboard and stats writes below down with it.
+     */
+    try {
+      const { describeLoss } = require('./lossWatch')
+      const loss = describeLoss(change.before.exists ? change.before.data() : null, after)
+      if (loss) {
+        console.error(`DATA LOSS [${loss.severity}] studentId=${studentId}: ${loss.summary}`)
+        if (loss.severity === 'damage' || loss.severity === 'deleted') {
+          // The pre-write document goes in whole, so this alert is on its own
+          // enough to put the record back. A record that had overflowed into
+          // `parts` is only its parent document here, because that is all a
+          // trigger is given - noted on the alert rather than left to surprise
+          // somebody during a restore.
+          const before = change.before.exists ? change.before.data() : null
+          const alert = db.collection('studentDataLossAlerts').doc(`${studentId}-${Date.now()}`)
+          const summary = {
+            studentId,
+            severity: loss.severity,
+            summary: loss.summary,
+            lostKeys: loss.lostKeys,
+            shrunk: loss.shrunk,
+            hadOverflowParts: !!(before && before._overflow),
+            noticedAt: admin.firestore.FieldValue.serverTimestamp(),
+          }
+          try {
+            await alert.set({ ...summary, documentBefore: before })
+          } catch (e) {
+            // A record close to the one-megabyte limit does not fit in an alert
+            // that also carries a copy of it. The copy is the better half of
+            // this and losing it is bad, but losing the alert as well would
+            // mean nobody ever finds out - so the alert goes in without it,
+            // saying so, and point-in-time recovery is the fallback for the
+            // copy as it was before any of this existed.
+            console.error(`onStudentDataWrite: could not store the pre-write copy for ${studentId}:`, e)
+            await alert.set({ ...summary, documentBefore: null, copyFailed: String(e?.message || e) })
+          }
+        }
+      }
+    } catch (e) {
+      console.error(`onStudentDataWrite: the loss watcher failed for ${studentId}:`, e)
+    }
+
     // The record is gone, however it went. Everything drawn from it goes too,
     // by path: the collection-group query this used needs an index that does
     // not exist, so it threw, and the figures stayed behind.
