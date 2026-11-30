@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase/app'
 import { getFirestore, doc, setDoc, getDoc, onSnapshot, collection, getDocs, deleteDoc, runTransaction, updateDoc, arrayUnion, deleteField, writeBatch, FieldPath } from 'firebase/firestore'
 import { getAuth } from 'firebase/auth'
-import { wouldDestroyWork, uncheckedWriteRefusal, mergePartialOverStored } from './writeGuard.js'
+import { wouldDestroyWork, uncheckedWriteRefusal, mergePartialOverStored, writePlan } from './writeGuard.js'
 
 const firebaseConfig = {
   apiKey: "AIzaSyB4plF1oMkqzR2pW40Ecw094u-6ftbYuJI",
@@ -25,6 +25,12 @@ const QUIZ_SETS_COLLECTION = 'quizSets'
 const UNASSIGNED_DOC = 'unassigned'
 
 const CHUNK_KEYS = {
+  // Nothing may be added to this list without checking the index-entry count on
+  // appData/core first. That document is at Firestore's ceiling of 40,000 index
+  // entries - about 20,650 leaf fields, almost all of them the roster - and a
+  // PATCH adding one single field to it is refused outright with "too many index
+  // entries for entity /appData/core". A new key here would not fail at the key:
+  // it would fail every write of the shared record.
   core: ['organisations', 'teachers', 'students', 'classes', '_savedAt', 'notificationPrefs', 'smsLog', 'leaderboardSnapshots'],
   content: ['topics', 'tagLibrary', 'classGroups', 'policies', 'quizzes', 'quizAttempts', 'courses', 'quizFolders', 'writingMarks', 'questionReports', 'explanationReports', 'newsfeedPosts', 'libraryNews', 'libraryBook', 'dailyReadings'],
   activity: ['scores', 'testEvents', 'eventTemplates', 'homeworkAttempts', 'homeworkStarts', 'homeworkRedos', 'homeworkProgress', 'dailyTrivia', 'dailyPuzzles', 'triviaOutcomes'],
@@ -1117,6 +1123,38 @@ export function getFirestoreCache() {
   return _cache
 }
 
+/**
+ * Whether writes name the keys they changed, or replace the whole document.
+ *
+ * appData/core was the obvious home for this and it cannot be used: that
+ * document is at Firestore's index-entry ceiling and refuses any new field at
+ * all (see the note on CHUNK_KEYS). So the default below is changed by a
+ * deploy, and one device can be switched without one through localStorage -
+ * which is what a canary actually needs, because a canary is one browser.
+ *
+ * To try it on a device, in its console:
+ *   localStorage.setItem('cs_write_mode', 'per-key')
+ * and to put it back:
+ *   localStorage.removeItem('cs_write_mode')
+ *
+ * Every failure answers with the old behaviour. A write made before anything
+ * has loaded, in a browser with storage blocked, or with rubbish in the key, is
+ * a write made the way it has always been made.
+ */
+const WRITE_MODE_DEFAULT = 'whole-document'
+
+export function writeConfig() {
+  let mode = WRITE_MODE_DEFAULT
+  let only = []
+  try {
+    const o = localStorage.getItem('cs_write_mode')
+    if (o === 'per-key' || o === 'whole-document') mode = o
+    const list = JSON.parse(localStorage.getItem('cs_write_mode_students') || '[]')
+    if (Array.isArray(list)) only = list
+  } catch { /* no storage, or nothing valid in it: the default stands */ }
+  return { writeMode: mode, writeModeStudents: only }
+}
+
 // ------------------------------------------------------------
 // Write coalescing
 //
@@ -1778,7 +1816,7 @@ function lastWrittenRecord(studentId) {
   }
 }
 
-async function writeRecord(studentId, snapshot) {
+async function writeRecord(studentId, snapshot, changedKeys) {
   const ref = doc(db, 'studentData', studentId)
 
   /* What is there now, so a write cannot silently replace work with less.
@@ -1814,8 +1852,32 @@ async function writeRecord(studentId, snapshot) {
   let record = snapshot
   if (snapshot._partial && stored) {
     record = mergePartialOverStored(stored, snapshot)
+  }
+
+  /* How this will be written, decided BEFORE the refusals, because it changes
+   * what they ought to be looking at.
+   *
+   * A write that names its keys cannot touch the ones it does not name, so
+   * judging it against the whole record refuses writes that are not capable of
+   * the damage being guarded against. The integration test caught this: a
+   * stand-in naming one array was refused for "not mentioning" four keys it was
+   * never going to write - which is exactly the write per-key mode exists to
+   * make safe.
+   *
+   * So the refusals are scoped to what will actually be written. Inside that
+   * scope they are unchanged and still matter: a named key whose value is
+   * missing is a deletion, and a named work array that shrinks is Hannah.
+   */
+  const pending = { ...record }
+  delete pending._partial
+  const split = splitRecord(pending)
+  const plan = writePlan({ changedKeys, stored, parts: split.parts.length, config: writeConfig(), studentId })
+  const scope = plan.mode === 'per-key' ? plan.keys : null
+
+  if (snapshot._partial && stored) {
+    // Already folded into the stored record above. A merge only ever adds.
   } else if (stored) {
-    const refusal = wouldDestroyWork(stored, snapshot)
+    const refusal = wouldDestroyWork(stored, snapshot, scope)
     if (refusal) {
       console.error(`Firestore: refused a write to ${studentId} that would lose work - ${refusal}`)
       throw new Error(`stale write refused for ${studentId}: ${refusal}`)
@@ -1830,9 +1892,38 @@ async function writeRecord(studentId, snapshot) {
       throw new Error(`unchecked write refused for ${studentId}: ${refusal}`)
     }
   }
-  delete record._partial
+  record = pending
+  const { parent, parts } = split
 
-  const { parent, parts } = splitRecord(record)
+  /* Only the keys that changed, where that is safe.
+   *
+   * The reasoning, the fallbacks and why it is not arrayUnion are all in
+   * writePlan in writeGuard.js, which is pure and tested. This is the part
+   * that acts on it: one updateDoc naming its fields, instead of a set() that
+   * says "this is everything the student has".
+   *
+   * The refusals above have already run. This does not replace them - a
+   * shorter array can still go over a longer one within a key it names - it
+   * removes the case where a write destroys keys it was never about.
+   */
+  if (plan.mode === 'per-key') {
+    const patch = {}
+    for (const key of plan.keys) {
+      if (record[key] === undefined) {
+        // The caller named a key and then did not supply it. Honoured, because
+        // refusing would silently drop an intended removal, but said out loud:
+        // nothing in this app is supposed to delete a key.
+        console.warn(`Firestore: ${studentId} - "${key}" was named as changed but is absent, so it is being deleted`)
+        patch[key] = deleteField()
+      } else {
+        patch[key] = packNested(record[key])
+      }
+    }
+    if (record._savedAt !== undefined) patch._savedAt = record._savedAt
+    await updateDoc(ref, patch)
+    return
+  }
+
   const existing = await getDocs(collection(db, 'studentData', studentId, PARTS))
   const batch = writeBatch(db)
   batch.set(ref, packNested(parent))
@@ -1847,7 +1938,17 @@ async function writeRecord(studentId, snapshot) {
   }
 }
 
-export function saveStudentFirestore(studentId, studentData) {
+/**
+ * Queues a write of a student's record.
+ *
+ * `changedKeys` is the caller saying which top-level keys it touched. Given
+ * one, the write names those fields and leaves every other key on the server
+ * exactly as it is; without one, it replaces the whole document as it always
+ * has. Every mutation helper in store.js knows its own key, so the list is
+ * nearly always available - and when it is not, the old path is still correct,
+ * just broader than it needs to be.
+ */
+export function saveStudentFirestore(studentId, studentData, changedKeys) {
   _studentCache[studentId] = studentData
   const snapshot = JSON.parse(JSON.stringify(studentData))
   if (!_studentWriteQueues[studentId]) _studentWriteQueues[studentId] = Promise.resolve()
@@ -1857,7 +1958,7 @@ export function saveStudentFirestore(studentId, studentData) {
     const ref = doc(db, 'studentData', studentId)
     try {
       _studentWriteInFlight.add(studentId)
-      await writeRecord(studentId, snapshot)
+      await writeRecord(studentId, snapshot, changedKeys)
       _studentLastWritten[studentId] = payloadStr
       _studentWriteInFlight.delete(studentId)
     } catch (e) {
@@ -1866,7 +1967,7 @@ export function saveStudentFirestore(studentId, studentData) {
       // a dropped write is invisible until they reload and find it gone.
       try {
         await new Promise((r) => setTimeout(r, 1200))
-        await writeRecord(studentId, snapshot)
+        await writeRecord(studentId, snapshot, changedKeys)
         _studentLastWritten[studentId] = payloadStr
         console.warn(`Firestore: student "${studentId}" write succeeded on retry`)
       } catch (e2) {

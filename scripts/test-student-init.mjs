@@ -15,7 +15,7 @@
  */
 import fs from 'node:fs'
 import {
-  initRefusal, profileSeed, uncheckedWriteRefusal, wouldDestroyWork, lostKeys,
+  initRefusal, profileSeed, writePlan, uncheckedWriteRefusal, wouldDestroyWork, lostKeys,
 } from '../src/data/writeGuard.js'
 
 let pass = 0
@@ -220,5 +220,172 @@ const bodyOf = (src, signature) => {
   ok('and before it runs the change', prof.indexOf('profileSeed') < prof.indexOf('mutateFn('))
 }
 
+
+// --- writePlan: a write that names its keys cannot destroy the ones it does not ---
+{
+  const ON = { writeMode: 'per-key', writeModeStudents: [] }
+  const OFF = { writeMode: 'whole-document', writeModeStudents: [] }
+  const stored = { _migrated: true, profile: { tokens: 1 }, dojoCards: [1], homeworkAttempts: [1] }
+  const plan = (o) => writePlan({ changedKeys: ['dojoCards'], stored, parts: 0, config: ON, studentId: '1', ...o })
+
+  eq('a named key with everything in order is written on its own',
+    plan().mode, 'per-key')
+  eq('and only that key', plan().keys, ['dojoCards'])
+  eq('the flag off means the document is replaced, as it always was',
+    plan({ config: OFF }).mode, 'whole-document')
+  eq('and no config at all is the same', plan({ config: undefined }).mode, 'whole-document')
+  eq('and a missing config object is not a crash', writePlan().mode, 'whole-document')
+
+  // Each fallback, and each one is a correctness requirement rather than caution.
+  eq('no stored record means the document must be created whole',
+    plan({ stored: null }).mode, 'whole-document')
+  eq('and an empty stored record counts as none', plan({ stored: {} }).mode, 'whole-document')
+  ok('and it says why', /created whole/.test(plan({ stored: null }).why))
+  eq('a record that needs overflow parts is written whole',
+    plan({ parts: 2 }).mode, 'whole-document')
+  eq('and so is one whose stored copy already has them',
+    plan({ stored: { ...stored, _overflow: { parts: 2, bytes: 9 } } }).mode, 'whole-document')
+  ok('because a field update would leave the manifest pointing at the wrong chunks',
+    /manifest/.test(plan({ stored: { ...stored, _overflow: { parts: 1, bytes: 1 } } }).why))
+  eq('a caller that says nothing gets the old behaviour, not a write of nothing',
+    plan({ changedKeys: undefined }).mode, 'whole-document')
+  eq('and an empty list is the same', plan({ changedKeys: [] }).mode, 'whole-document')
+
+  // Bookkeeping keys are never written on their own: _savedAt rides along with
+  // the real keys, and a write that claimed only _migrated would name nothing.
+  eq('a list of only bookkeeping keys is not a per-key write',
+    plan({ changedKeys: ['_migrated', '_savedAt'] }).mode, 'whole-document')
+  eq('and bookkeeping is stripped out of a mixed list',
+    plan({ changedKeys: ['dojoCards', '_savedAt'] }).keys, ['dojoCards'])
+  eq('a repeated key is named once',
+    plan({ changedKeys: ['dojoCards', 'dojoCards'] }).keys, ['dojoCards'])
+  eq('rubbish in the list is dropped',
+    plan({ changedKeys: ['dojoCards', '', null, 7, undefined] }).keys, ['dojoCards'])
+
+  // The canary, which is how this gets proved on one account before the school.
+  const CANARY = { writeMode: 'per-key', writeModeStudents: ['42'] }
+  eq('a canary list limits per-key writes to those students',
+    plan({ config: CANARY, studentId: '42' }).mode, 'per-key')
+  eq('and everybody else keeps the old path',
+    plan({ config: CANARY, studentId: '99' }).mode, 'whole-document')
+  eq('and the id is compared as a string, since roster ids are strings',
+    plan({ config: CANARY, studentId: 42 }).mode, 'per-key')
+}
+{
+  // The thing this is all for, as a test: Olivia's husk, written per-key.
+  const hers = {
+    _migrated: true, profile: { tokens: 10 }, vocabBank: [{ word: 'liminal' }],
+    attemptResets: [{ id: 'r1' }], homeworkProgress: { a: 1 },
+    homeworkAttempts: Array.from({ length: 44 }, (_, i) => ({ id: 'a' + i })),
+    dojoCards: Array.from({ length: 189 }, (_, i) => ({ cardId: 'c' + i })),
+  }
+  // The husk named only what it actually touched.
+  const plan = writePlan({
+    changedKeys: ['homeworkAttempts', 'dojoCards'],
+    stored: hers, parts: 0,
+    config: { writeMode: 'per-key', writeModeStudents: [] }, studentId: '57912134',
+  })
+  eq('her write would have touched two keys', plan.keys.sort(), ['dojoCards', 'homeworkAttempts'])
+  for (const safe of ['profile', 'vocabBank', 'attemptResets', 'homeworkProgress']) {
+    no('and ' + safe + ' would not have been in the write at all', plan.keys.includes(safe))
+  }
+}
+{
+  // The hazard in the acting code, asserted on the source: a key named but not
+  // supplied becomes a field deletion, so the one caller that might not have a
+  // profile to write must not name it unconditionally.
+  const init = bodyOf(store, 'export async function initStudentData')
+  ok('initStudentData only names profile when it actually seeded one',
+    /seededProfile \? \['profile'\] : undefined/.test(init))
+  const fb = read('../src/data/firebase.js')
+  ok('the per-key path warns before it deletes a key it was told about',
+    /was named as changed but is absent/.test(fb))
+  ok('there is one place that decides how writes are made',
+    /export function writeConfig/.test(fb))
+}
+{
+  // Every mutation helper names its key.
+  const arr = bodyOf(store, 'function mutateStudentArray')
+  ok('mutateStudentArray names the one key it changed',
+    /saveStudentData\(studentId, sData, \[key\]\)/.test(arr))
+  ok('and so does the stand-in record it builds when nothing has loaded',
+    /saveStudentData\(studentId, fresh, \[key\]\)/.test(arr))
+  const prof = bodyOf(store, 'function mutateStudentProfile')
+  ok('mutateStudentProfile names profile', /saveStudentData\(studentId, sData, \['profile'\]\)/.test(prof))
+  const save = bodyOf(store, 'function saveStudentData')
+  ok('and saveStudentData passes the list on to the Firestore layer',
+    /saveStudentFirestore\(studentId, sData, changedKeys\)/.test(save))
+}
+
+
+// --- the scoped guard: refusals judge only what the write will touch ---
+{
+  // This is the bug the live integration test found, as a unit test. A write
+  // that names one key was being refused for "not mentioning" the others, which
+  // blocked exactly the writes per-key mode exists to make safe.
+  const stored = {
+    _migrated: true,
+    profile: { tokens: 10 },
+    vocabBank: [{ word: 1 }, { word: 2 }],
+    attemptResets: [{ id: 1 }],
+    homeworkAttempts: [{ id: 1 }, { id: 2 }, { id: 3 }],
+    dojoCards: [{ cardId: 1 }],
+  }
+  // The husk: it names dojoCards and carries nothing else.
+  const husk = { _migrated: true, dojoCards: [], _savedAt: 2 }
+
+  ok('unscoped, a husk over a full record is refused - as it must be',
+    !!wouldDestroyWork(stored, husk))
+  eq('scoped to the one key it names, it is allowed, because that is all it can touch',
+    wouldDestroyWork(stored, husk, ['dojoCards']), '')
+
+  // Inside the scope the refusals are unchanged and still do their job.
+  ok('a named key whose value is missing is still refused - that is a deletion',
+    !!wouldDestroyWork(stored, { _savedAt: 2 }, ['profile']))
+  ok('and the refusal names it', /profile/.test(wouldDestroyWork(stored, { _savedAt: 2 }, ['profile'])))
+  ok('a named work array that shrinks is still refused - that is Hannah',
+    !!wouldDestroyWork(stored, { homeworkAttempts: [{ id: 1 }], _savedAt: 2 }, ['homeworkAttempts']))
+  ok('and it reports the numbers',
+    /homeworkAttempts would go from 3 to 1/.test(
+      wouldDestroyWork(stored, { homeworkAttempts: [{ id: 1 }], _savedAt: 2 }, ['homeworkAttempts'])))
+  eq('a named work array that grows is allowed',
+    wouldDestroyWork(stored, { homeworkAttempts: [1, 2, 3, 4], _savedAt: 2 }, ['homeworkAttempts']), '')
+
+  // A key outside the scope is nobody’s business, however it looks.
+  eq('work missing from a record is ignored when that key is out of scope',
+    wouldDestroyWork(stored, { dojoCards: [1, 2], _savedAt: 2 }, ['dojoCards']), '')
+  eq('an empty scope falls back to judging the whole record',
+    wouldDestroyWork(stored, husk, []) === '', false)
+  eq('and so does a scope that is not an array',
+    wouldDestroyWork(stored, husk, 'dojoCards') === '', false)
+
+  // The stale-snapshot rule is about the record as a whole and is not scoped:
+  // a snapshot an hour behind is stale whatever subset of it is being written.
+  ok('a stale snapshot is still refused inside a scope',
+    /behind the stored record/.test(
+      wouldDestroyWork({ ...stored, _savedAt: 60000 }, { ...stored, _savedAt: 2000 }, ['dojoCards'])))
+}
+{
+  // The acting code, on the source: the plan has to be decided before the
+  // refusals run, or the scope cannot reach them.
+  const fb = read('../src/data/firebase.js')
+  const at = (s) => fb.indexOf(s)
+  ok('the write plan is decided before the refusals are asked',
+    at('const plan = writePlan(') < at('const refusal = wouldDestroyWork(stored, snapshot, scope)'))
+  ok('and the refusals are given the scope',
+    fb.includes('wouldDestroyWork(stored, snapshot, scope)'))
+  ok('the flag is not read from appData/core, which cannot take a new field',
+    !fb.includes('_cache?.writeMode'))
+  ok('it is a device override over a compiled default',
+    fb.includes('WRITE_MODE_DEFAULT') && fb.includes("localStorage.getItem('cs_write_mode')"))
+  eq('and the default is the old behaviour',
+    /const WRITE_MODE_DEFAULT = 'whole-document'/.test(fb), true)
+  // The reason the flag is not a Firestore field, recorded where somebody would
+  // otherwise add one: appData/core is full, in the index sense.
+  ok('the core chunk carries a warning about the index-entry ceiling',
+    /index-entry count/.test(fb) && /40,000 index/.test(fb))
+  no('and the flag keys are not declared on it',
+    /core: \[[^\]]*writeModeStudents/.test(fb))
+}
 console.log(`\n${pass} pass, ${fail} fail`)
 process.exit(fail ? 1 : 0)

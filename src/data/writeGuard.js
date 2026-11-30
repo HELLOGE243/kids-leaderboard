@@ -122,11 +122,21 @@ export function lostKeys(stored, incoming) {
  * suspended in between. A laptop closed mid-morning and opened at night writes
  * the morning's record over the evening's.
  *
+ * SCOPE, added 30 Nov with per-key writes
+ *
+ * `onlyKeys` is the set of keys the write will actually touch. Given one, every
+ * question below is asked only of those keys, because a write that names its
+ * keys cannot harm the others - and refusing it for them would block the very
+ * writes per-key mode exists to make safe. Given nothing, the write replaces
+ * the whole document and every key is in scope, which is how this has always
+ * behaved.
+ *
  * @param {object|null} stored    the record as it is on the server
  * @param {object} incoming       the record about to be written
+ * @param {string[]|null} [onlyKeys]  the keys this write will touch, if limited
  * @returns {string} why the write must not be made, or '' to go ahead
  */
-export function wouldDestroyWork(stored, incoming) {
+export function wouldDestroyWork(stored, incoming, onlyKeys) {
   if (!stored) return ''
   const storedAt = Number(stored._savedAt) || 0
   const incomingAt = Number(incoming._savedAt) || 0
@@ -139,7 +149,8 @@ export function wouldDestroyWork(stored, incoming) {
   // whatever its arrays happen to hold, and it is asked before them because it
   // is the better question: a record that has forgotten a key was not built
   // from the student's own record at all.
-  const lost = lostKeys(stored, incoming)
+  const scope = Array.isArray(onlyKeys) && onlyKeys.length ? new Set(onlyKeys) : null
+  const lost = lostKeys(stored, incoming).filter((k) => !scope || scope.has(k))
   if (lost.length) {
     const named = lost.slice(0, 4).join(', ') + (lost.length > 4 ? `, and ${lost.length - 4} more` : '')
     return `the incoming record does not mention ${lost.length} key(s) the stored one holds `
@@ -156,8 +167,13 @@ export function wouldDestroyWork(stored, incoming) {
   // watching: the stand-in record is built around the item being written, so it
   // is never empty. The key-loss rule above catches most of these first; this
   // is what is left when the only keys dropped were empty ones.
-  const thinner = Object.keys(incoming).length < Object.keys(stored).length
+  // Without a scope this is the old test: a record carrying fewer keys than the
+  // stored one is a stub, and a stub emptying work is a rollback. With a scope it
+  // would be meaningless - a write that names one key is thin on purpose - so
+  // inside a scope a shrinking work array is judged on its own.
+  const thinner = scope ? true : Object.keys(incoming).length < Object.keys(stored).length
   for (const key of WORK_KEYS) {
+    if (scope && !scope.has(key)) continue
     const had = Array.isArray(stored[key]) ? stored[key].length : 0
     const has = Array.isArray(incoming[key]) ? incoming[key].length : 0
     if (had > 0 && has < had && thinner) {
@@ -296,6 +312,79 @@ export function profileSeed(rosterEntry, profileKeys) {
     if (from[key] !== undefined) out[key] = from[key]
   }
   return out
+}
+
+/**
+ * Whether this write may touch only the keys it changed, or must replace the
+ * whole document.
+ *
+ * THE POINT OF THIS, WHICH IS THE POINT OF THE WHOLE EXERCISE
+ *
+ * Every rule above is a rule about a write that replaces a student's entire
+ * document, because that is the only kind of write this app has ever made. That
+ * is why a record assembled without knowing a key existed deletes it, why a
+ * stand-in built around one array empties the rest, and why the guards have had
+ * to get steadily cleverer at spotting a bad whole-document write.
+ *
+ * A write that names its keys cannot do any of that. Olivia's husk would have
+ * written `homeworkAttempts` and `dojoCards` and touched nothing else - her
+ * profile, her vocabulary, her progress and her attempt resets were lost
+ * because the write claimed to be her whole record, not because anything was
+ * wrong with those keys.
+ *
+ * It is not a replacement for the guards. A shorter array can still go over a
+ * longer one WITHIN a key it names, which is what happened to Hannah, so the
+ * refusals above still run on every write. This removes a whole class; it does
+ * not remove the need for the rest.
+ *
+ * WHY NOT arrayUnion, WHICH WOULD BE STRONGER
+ *
+ * Because attempts are edited in place. reMarkAttempts rewrites `score`,
+ * `total`, `writingPending`, `remarkedAt` and `reviewState` on an attempt a
+ * student already sat, when a teacher changes an answer key. arrayUnion can
+ * only add, so a re-marked attempt would be stored twice rather than replaced -
+ * it would corrupt the very data it was meant to protect. Per-key is the
+ * strongest thing that is safe for arrays that are edited, and only the arrays
+ * nothing ever edits could go further.
+ *
+ * WHEN IT HAS TO FALL BACK, AND WHY EACH ONE IS NOT OPTIONAL
+ *
+ *   - no stored record: a field update fails outright on a document that does
+ *     not exist, so a student's first ever write has to create it whole;
+ *   - the record needs overflow parts: the split decides which keys leave the
+ *     parent document, and it needs the whole record to decide;
+ *   - the stored record HAS overflow parts: a field update would leave the
+ *     `_overflow` manifest pointing at chunks that no longer match, which reads
+ *     back as a corrupt record - worse than the thing being fixed;
+ *   - the caller did not say what it changed: silence is not a list of nothing.
+ *
+ * @param {object} o
+ * @param {string[]|null} o.changedKeys  the keys the caller says it changed
+ * @param {object|null} o.stored         the record on the server, if it was read
+ * @param {number} o.parts              how many overflow parts the new record needs
+ * @param {object} o.config             { writeMode, writeModeStudents }
+ * @param {string} o.studentId
+ * @returns {{mode:'per-key'|'whole-document', keys:string[], why:string}}
+ */
+export function writePlan({ changedKeys, stored, parts, config, studentId } = {}) {
+  const whole = (why) => ({ mode: 'whole-document', keys: [], why })
+  const cfg = config && typeof config === 'object' ? config : {}
+
+  if (cfg.writeMode !== 'per-key') return whole('per-key writes are off')
+  // A canary list, so this can be proved on one account before the school.
+  const only = Array.isArray(cfg.writeModeStudents) ? cfg.writeModeStudents.filter(Boolean) : []
+  if (only.length && !only.includes(String(studentId))) {
+    return whole('per-key writes are limited to the canary students')
+  }
+  const keys = Array.isArray(changedKeys) ? changedKeys.filter((k) => typeof k === 'string' && k && !k.startsWith('_')) : []
+  if (!keys.length) return whole('the caller did not say which keys it changed')
+  if (!stored || typeof stored !== 'object' || !Object.keys(stored).length) {
+    return whole('there is no stored record, so the document has to be created whole')
+  }
+  if (Number(parts) > 0) return whole('this record needs overflow parts, which the split decides from the whole record')
+  if (stored._overflow) return whole('the stored record has overflow parts, and a field update would leave its manifest stale')
+
+  return { mode: 'per-key', keys: [...new Set(keys)], why: `writing only ${[...new Set(keys)].join(', ')}` }
 }
 
 /**

@@ -311,7 +311,20 @@ function compactStoredCards(sData) {
   }
 }
 
-function saveStudentData(studentId, sData) {
+/**
+ * Saves a student's record.
+ *
+ * `changedKeys` is this function's caller saying which top-level keys it
+ * touched. Passed on, it becomes a write that names those fields and leaves
+ * every other key on the server alone; left out, the whole document is
+ * replaced as it always was. Every helper below knows its own key, so the
+ * list is nearly always available.
+ *
+ * It is a claim, not a check - a caller that names one key and changes two
+ * would write one of them. That is why mutateStudentArray, which makes fifty
+ * of these calls, hands the mutating function only its own array.
+ */
+function saveStudentData(studentId, sData, changedKeys) {
   if (!studentId) return
   compactStoredCards(sData)
   if (JSON.stringify(sData).length > SAFE_RECORD_BYTES) {
@@ -322,7 +335,7 @@ function saveStudentData(studentId, sData) {
   }
   sData._savedAt = Date.now()
   _studentLocalCache[studentId] = sData
-  if (isDataReady()) saveStudentFirestore(studentId, sData)
+  if (isDataReady()) saveStudentFirestore(studentId, sData, changedKeys)
 }
 
 /**
@@ -456,15 +469,21 @@ export async function initStudentData(studentId) {
   // existing record is give it a profile it was missing.
   const data = loadData()
   const studentProfile = (data.students || {})[studentId]
+  let seededProfile = false
   if (studentProfile && !sData.profile) {
     sData.profile = {}
     for (const key of getStudentProfileKeys()) {
       if (studentProfile[key] !== undefined) sData.profile[key] = studentProfile[key]
     }
+    seededProfile = true
   }
 
   sData._migrated = true
-  saveStudentData(studentId, sData)
+  // `profile` is named only when one was actually seeded. Naming a key that was
+  // not set would send a field deletion for it, which is the opposite of the
+  // job - and for a student whose document does not exist yet there is nothing
+  // to name anyway, so the whole-document path creates it.
+  saveStudentData(studentId, sData, seededProfile ? ['profile'] : undefined)
   _studentLocalCache[studentId] = sData
   return sData
 }
@@ -581,7 +600,7 @@ function mutateStudentArray(studentId, key, mutateFn) {
   if (sData && sData._migrated) {
     if (!sData[key]) sData[key] = []
     mutateFn(sData[key], sData)
-    saveStudentData(studentId, sData)
+    saveStudentData(studentId, sData, [key])
     return
   }
   // Nothing to write into. Either this student has no document yet - one made
@@ -598,7 +617,7 @@ function mutateStudentArray(studentId, key, mutateFn) {
   const fresh = { ...(sData || {}), _migrated: true, studentId, _partial: true }
   if (!fresh[key]) fresh[key] = []
   mutateFn(fresh[key], fresh)
-  saveStudentData(studentId, fresh)
+  saveStudentData(studentId, fresh, [key])
 }
 
 function getStudentProfile(studentId) {
@@ -655,7 +674,7 @@ function mutateStudentProfile(studentId, mutateFn) {
     }
     const before = { ...sData.profile }
     mutateFn(sData.profile)
-    saveStudentData(studentId, sData)
+    saveStudentData(studentId, sData, ['profile'])
     const touched = {}
     for (const key of Object.keys(sData.profile)) {
       if (sData.profile[key] !== before[key]) touched[key] = sData.profile[key]
@@ -2750,7 +2769,7 @@ export function deleteImportedQuizSet(id) {
     if (sData.homeworkRedos?.length) { const len = sData.homeworkRedos.length; sData.homeworkRedos = sData.homeworkRedos.filter(a => a.quizSetId !== id); if (sData.homeworkRedos.length !== len) changed = true }
     if (sData.homeworkProgress?.length) { const len = sData.homeworkProgress.length; sData.homeworkProgress = sData.homeworkProgress.filter(p => p.quizSetId !== id); if (sData.homeworkProgress.length !== len) changed = true }
     if (sData.quizAttempts?.length) { const len = sData.quizAttempts.length; sData.quizAttempts = sData.quizAttempts.filter(a => a.quizId !== id); if (sData.quizAttempts.length !== len) changed = true }
-    if (changed) saveStudentData(sid, sData)
+    if (changed) saveStudentData(sid, sData, ['homeworkAttempts', 'homeworkRedos', 'homeworkProgress', 'quizAttempts'])
   }
   if (set) {
     const imageKeys = []
@@ -5215,7 +5234,7 @@ function incrementDojoKills(studentId) {
   if (sData && sData._migrated) {
     if (!sData.dojoKills) sData.dojoKills = {}
     sData.dojoKills[studentId] = count(sData.dojoKills[studentId]) + 1
-    saveStudentData(studentId, sData)
+    saveStudentData(studentId, sData, ['dojoKills'])
   }
   const data = loadData()
   if (!data.dojoKills) data.dojoKills = {}
@@ -5322,7 +5341,7 @@ export function redeemDojoKills(studentId, howMany) {
   if (sData && sData._migrated) {
     if (!sData.dojoKills) sData.dojoKills = {}
     sData.dojoKills[studentId] = available - redeemable
-    saveStudentData(studentId, sData)
+    saveStudentData(studentId, sData, ['dojoKills'])
   }
   const data = loadData()
   if (!data.dojoKills) data.dojoKills = {}
