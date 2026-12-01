@@ -634,20 +634,11 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
     if (takingQuiz) questionEnteredAt.current = Date.now()
   }, [currentQ, takingQuiz])
 
-  useEffect(() => {
-    if (!reviewMode || !submittedResult || !resolvedQuestions) return
-    const q = resolvedQuestions[currentQ]
-    if (!q) return
-    const isCorrect = isQuestionCorrect(q, submittedResult.answers[currentQ])
-    const key = `correct-${currentQ}`
-    if (isCorrect && !reviewTokensAwarded[key]) {
-      addTokens(user.id, 1)
-      playCoinSound()
-      const newTokens = { ...reviewTokensAwarded, [key]: true }
-      setReviewTokensAwarded(newTokens)
-      if (takingQuiz) saveHomeworkReviewState(takingQuiz.id, user.id, { chats: reviewChats, tokens: newTokens })
-    }
-  }, [currentQ, reviewMode, submittedResult])
+  // Turning the page onto a question the student already had right used to
+  // pay a token. It no longer does, and the effect that did it is gone rather
+  // than disabled: scrolling through the questions you got right is not
+  // reviewing them, and it paid more for the ones that needed no review at
+  // all. The token in Review All is for the explanation, below.
 
   useEffect(() => {
     if (!reviewMode || !submittedResult || !resolvedQuestions) { setReviewNudge(false); return }

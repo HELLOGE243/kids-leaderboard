@@ -199,23 +199,8 @@ function QuizDashboard({ user, onBack, initialNav }) {
     return () => clearInterval(timerRef.current)
   }, [quizStartTime])
 
-  useEffect(() => {
-    if (!reviewQuiz) return
-    const { quiz, attempt } = reviewQuiz
-    const q = quiz.questions[reviewCurrentQ]
-    if (!q) return
-    const isCorrect = q.correctIndex === attempt.answers[reviewCurrentQ]
-    const key = `correct-${reviewCurrentQ}`
-    if (isCorrect && !reviewTokensAwarded[key]) {
-      addTokens(user.id, 1)
-      const newTokens = { ...reviewTokensAwarded, [key]: true }
-      setReviewTokensAwarded(newTokens)
-      saveReviewState(quiz.id, user.id, { chats: reviewChats, tokens: newTokens })
-      setTokenPopup('+1 Token — Correct answer!')
-      const t = setTimeout(() => setTokenPopup(null), 2000)
-      return () => clearTimeout(t)
-    }
-  }, [reviewCurrentQ, reviewQuiz])
+  // The same as in Review All: turning onto a question that was already right
+  // is not review, so it pays nothing. The explanation pays.
 
   useEffect(() => {
     if (!reviewQuiz) { setReviewNudge(false); return }
