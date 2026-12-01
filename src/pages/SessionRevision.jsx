@@ -3,6 +3,7 @@ import { renderMath } from '../utils/renderMath.js'
 import { prepareMath } from '../utils/mathify.js'
 import { getDojoCardsForStudent, recordCompulsoryRevisionAnswer, markDojoAskTeacher, askTeacherAboutCard, reportQuestionError, studentRecordReady, onDataChange, recordDailyRevision } from '../data/store.js'
 import ReportIssueModal from '../components/ReportIssueModal.jsx'
+import TokenBand from '../components/TokenBand.jsx'
 import { RichText } from '../components/RichTextEditor.jsx'
 import QuestionPassage from '../components/QuestionPassage.jsx'
 import { resolveImages } from '../data/imageStore.js'
@@ -62,6 +63,7 @@ function SessionRevision({ user, onComplete }) {
   // of thing: that one says what happened to this answer, this one says the
   // question is finished with.
   const [cleared, setCleared] = useState(false)
+  const [tokenBand, setTokenBand] = useState({ nonce: null, amount: 0 })
   // How many questions are in the bank this card is going back into.
   const [deckSize, setDeckSize] = useState(0)
   // The card is folding away into the bank. While it is, Next does nothing:
@@ -223,6 +225,7 @@ function SessionRevision({ user, onComplete }) {
     }
     const updated = recordCompulsoryRevisionAnswer(card.id, knewIt)
     if (knewIt && updated?.archived) setCleared(true)
+    announceTokens(updated)
   }
 
   function handleSubmit() {
@@ -243,6 +246,23 @@ function SessionRevision({ user, onComplete }) {
     // ever said a question had been finished with.
     const updated = recordCompulsoryRevisionAnswer(card.id, correct)
     if (correct && updated?.archived) setCleared(true)
+    announceTokens(updated)
+  }
+
+  /**
+   * Says what the answer earned, if it earned anything.
+   *
+   * The five for finishing a card gets the gold band, because it is the thing
+   * a student is working towards and it happens rarely. The one for a correct
+   * answer goes on the line under the question instead: the green sweep is
+   * already running for it, and a second band over the top of that would be
+   * two celebrations for one answer.
+   */
+  function announceTokens(updated) {
+    const gain = updated?.tokensAwarded
+    if (!gain) return
+    if (updated.mastered) setTokenBand({ nonce: Date.now(), amount: gain })
+    else setFeedbackMsg(`Returned successfully · +${gain} token`)
   }
 
   function advance() {
@@ -493,6 +513,7 @@ function SessionRevision({ user, onComplete }) {
           </div>
         </div>
       </div>
+      <TokenBand nonce={tokenBand.nonce} amount={tokenBand.amount} label="Question mastered" />
       {flash && <div className="sr-wrong-flash" aria-hidden="true" />}
       {showBurst && (
         <div className="sr-correct-burst">

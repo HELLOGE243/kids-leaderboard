@@ -143,9 +143,16 @@ function TrainingDojoLauncher({
     setStatus('')
   }
 
+  const [earned, setEarned] = useState(0)
+
   function onProgress(next) {
     setRun(next)
-    saveTrainingRun(student.id, next)
+    // saveTrainingRun pays for a finished question, and only for the first
+    // finish of it. It says what it paid, so the completion screen can say
+    // so too - and say nothing on a second run through the same question,
+    // which earns nothing and should not claim to.
+    const paid = saveTrainingRun(student.id, next)
+    if (paid) setEarned(paid)
   }
 
   // Another question on a step whose variants are used up. Written once and
@@ -232,6 +239,7 @@ function TrainingDojoLauncher({
           onProgress={onProgress}
           onNeedVariant={onNeedVariant}
           onCheckReflection={onCheckReflection}
+          tokensAwarded={earned}
           onClose={close}
         />
       )}

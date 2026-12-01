@@ -47,6 +47,7 @@ function Tex({ children, className }) {
 
 function TrainingDojo({
   suite, run, heuristics = [], onProgress, onNeedVariant, onCheckReflection, onClose,
+  tokensAwarded = 0,
   now = () => Date.now(),
 }) {
   const stages = suite?.stages || []
@@ -200,6 +201,11 @@ function TrainingDojo({
             ? <SpriteAnimation sheet={sheet} size={230} className="td-done-sprite" />
             : <div className="td-done-badge">&#9733;</div>}
           <h2 className="td-done-title">Training complete</h2>
+          {/* Only when this run actually earned it. Coming back through a
+              question already finished pays nothing, and must not pretend to. */}
+          {tokensAwarded > 0 && (
+            <p className="td-done-token">+{tokensAwarded} token{tokensAwarded === 1 ? '' : 's'}</p>
+          )}
           <p className="td-done-score">
             All <strong>{effort.stages}</strong> passed
             {effort.retries > 0 && <> &middot; <strong>{effort.retries}</strong> second {effort.retries === 1 ? 'go' : 'goes'}</>}

@@ -9,11 +9,16 @@
  * history moved into each student's own record and the roster keeps today,
  * which is all the one cross-student reader needs.
  *
- * The hazard in doing that is `awarded`. It is the only thing between a child
- * and claiming the same daily twice, it lives in the map being moved, and
+ * The hazard in doing that is `awarded`. It lives in the map being moved, and
  * during a rollout a tab running the previous build writes the roster alone -
  * so for a while the flag can be in one copy and not the other. Most of the
  * tests here are about that.
+ *
+ * Since 1 December a puzzle pays nothing at all, so `awarded` now means only
+ * that the day's puzzle was finished. The guard is tested as carefully as
+ * before regardless: it is what would stop a double payout if puzzles are
+ * ever switched back on, and scripts/test-token-rules.mjs covers what does
+ * pay now.
  *
  * The functions are taken from store.js itself and given stubs for the four
  * seams they use, because store.js cannot be imported outside a browser. So
@@ -33,6 +38,8 @@ const eq = (what, got, want) => {
 /* Every warning the code under test emits, so a test can assert it said so. */
 const warnings = []
 console.warn = (m) => warnings.push(String(m))
+// The withheld-token notice is expected here and would only be noise.
+console.info = () => {}
 
 const store = fs.readFileSync(new URL('../src/data/store.js', import.meta.url), 'utf8')
 
@@ -185,19 +192,25 @@ const recordWith = (dailyGames, profile = {}) => ({
     roster: { '1': { name: 'A', tokens: 5, tokensEarned: 5 } },
     records: { '1': recordWith({}) },
   })
-  ok('a first win pays', api.awardDailyGameTokens('1', 'wordle', 10) === true)
-  eq('the tokens land on the roster, where balances are kept',
-    [state.data.students['1'].tokens, state.data.students['1'].tokensEarned], [15, 15])
-  ok('the balance is NOT moved into the profile, where it would be a zero over a real figure',
+  no('a finished puzzle pays nothing - playing stopped paying on 1 December',
+    api.awardDailyGameTokens('1', 'wordle', 10))
+  eq('the balance does not move',
+    [state.data.students['1'].tokens, state.data.students['1'].tokensEarned], [5, 5])
+  ok('no balance is written into the profile, where a zero would sit over a real figure',
     state.records['1'].profile.tokens === undefined)
-  ok('the awarded flag is in the record', state.records['1'].profile.dailyGames[TODAY].wordle.awarded === true)
-  ok('and in the roster copy of today', state.data.students['1'].dailyGames[TODAY].wordle.awarded === true)
+  ok('but the flag IS still written to the record, so the puzzle counts as done',
+    state.records['1'].profile.dailyGames[TODAY].wordle.awarded === true)
+  ok('and to the roster copy of today, which is what the comparison reads',
+    state.data.students['1'].dailyGames[TODAY].wordle.awarded === true)
 
-  no('the same puzzle does not pay twice', api.awardDailyGameTokens('1', 'wordle', 10))
-  eq('and the balance did not move the second time',
-    state.data.students['1'].tokens, 15)
-  ok('a different puzzle on the same day still pays', api.awardDailyGameTokens('1', 'connections', 10) === true)
-  eq('which is two payouts in all', state.data.students['1'].tokens, 25)
+  no('a second go at the same puzzle is refused before it reaches the record',
+    api.awardDailyGameTokens('1', 'wordle', 10))
+  eq('and nothing moved then either', state.data.students['1'].tokens, 5)
+  no('a different puzzle the same day is recorded and also pays nothing',
+    api.awardDailyGameTokens('1', 'connections', 10))
+  ok('though it is recorded',
+    state.records['1'].profile.dailyGames[TODAY].connections.awarded === true)
+  eq('so a whole day of puzzles earns nothing', state.data.students['1'].tokens, 5)
 }
 
 {
@@ -225,7 +238,7 @@ const recordWith = (dailyGames, profile = {}) => ({
     roster: { '1': { name: 'A', tokens: 5, dailyGames: { [TODAY]: { wordle: { coinsAwarded: true } } } } },
     records: { '1': recordWith({}) },
   })
-  no('the old coinsAwarded flag is still honoured, so nobody is paid again for a puzzle that paid coins',
+  no('the old coinsAwarded flag is still honoured - the guard has to keep working',
     api.awardDailyGameTokens('1', 'wordle', 10))
   eq('and nothing was added', state.data.students['1'].tokens, 5)
 }
@@ -243,10 +256,11 @@ const recordWith = (dailyGames, profile = {}) => ({
     state.data.students['1'].dailyGames[TODAY].wordle, { gameOver: true, won: true })
   ok('and it says so rather than failing quietly',
     state.warnings.some((w) => w.includes('has not loaded')))
-  ok('a payout with no loaded record still pays', api.awardDailyGameTokens('1', 'wordle', 10) === true)
-  eq('once', state.data.students['1'].tokens, 10)
-  no('and it refuses the second time, from the roster flag alone',
+  no('a finished puzzle with no loaded record pays nothing',
     api.awardDailyGameTokens('1', 'wordle', 10))
+  eq('and the balance is untouched', state.data.students['1'].tokens, 0)
+  ok('the flag still reached the roster, so the day is recorded',
+    state.data.students['1'].dailyGames[TODAY].wordle.awarded === true)
 }
 
 // --- the 120-day walk reads the record ---

@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import QuestionPassage from '../components/QuestionPassage.jsx'
 import TrainingDojoLauncher from '../components/TrainingDojoLauncher.jsx'
 import TrainingProgress from '../components/TrainingProgress.jsx'
+import TokenBand from '../components/TokenBand.jsx'
 import { getTrainingRuns, questionForTrainingRun, subjectOfQuizSet } from '../data/store.js'
 import { loadHeuristics } from '../data/firebase.js'
 import { renderMath } from '../utils/renderMath.js'
@@ -366,6 +367,9 @@ function RevisionDojo({ user, onBack, onNavigateToQuiz, initialTab }) {
   const [cloneReported, setCloneReported] = useState(false)
   const [generatingClones, setGeneratingClones] = useState(false)
   const [showKillAnim, setShowKillAnim] = useState(false)
+  // A nonce rather than a boolean: two cards mastered in a row must replay
+  // the band, not leave it already-true and silent.
+  const [tokenBand, setTokenBand] = useState({ nonce: null, amount: 0 })
   const [dojoClearedBanner, setDojoClearedBanner] = useState(null)
   const [refresh, setRefresh] = useState(0)
 
@@ -481,6 +485,12 @@ function RevisionDojo({ user, onBack, onNavigateToQuiz, initialTab }) {
       if (updated && updated.archived) {
         setShowKillAnim(true)
         setTimeout(() => setShowKillAnim(false), 1500)
+      }
+      // The store decides whether this answer earned anything and says so.
+      // The screen does not count streaks to work it out, because a screen
+      // that counts can be reloaded onto the same card and count again.
+      if (updated?.tokensAwarded) {
+        setTokenBand({ nonce: Date.now(), amount: updated.tokensAwarded })
       }
     } else {
       const qType = currentCard.question.type || 'mcq'
@@ -924,6 +934,7 @@ Return ONLY valid JSON:
           </details>
         )}
 
+        <TokenBand nonce={tokenBand.nonce} amount={tokenBand.amount} label="Question mastered" />
         {showKillAnim && (
           <div className="dojo-kill-flash">
             <span className="pixel-heading" style={{ fontSize: '2rem', color: '#00e676' }}>ARCHIVED!</span>

@@ -4851,11 +4851,18 @@ export function getTrainingRun(studentId, sourceId, questionKey) {
  */
 export function saveTrainingRun(studentId, run) {
   if (!studentId || !run?.id) return
+  // Finishing a question in the dojo pays one token, once. The flag goes on
+  // the run rather than being counted outside it, so a student who opens the
+  // same question again - which the dojo allows, and which is good for them -
+  // is not paid for it a second time.
+  const before = getTrainingRun(studentId, run.sourceId, run.questionKey)
+  const firstFinish = !!run.completedAt && !before?.tokenPaid
+  const saved = firstFinish ? { ...run, tokenPaid: true } : run
   mutateStudentArray(studentId, 'dojoTraining', (arr) => {
     const at = arr.findIndex(
-      (r) => r && r.sourceId === run.sourceId && r.questionKey === run.questionKey)
-    if (at === -1) arr.push(run)
-    else arr[at] = run
+      (r) => r && r.sourceId === saved.sourceId && r.questionKey === saved.questionKey)
+    if (at === -1) arr.push(saved)
+    else arr[at] = saved
 
     if (arr.length <= MAX_TRAINING_RUNS) return
     // Oldest finished first. An unfinished run is work in progress and stays.
@@ -4871,6 +4878,8 @@ export function saveTrainingRun(studentId, run) {
     arr.length = 0
     arr.push(...kept)
   })
+  if (firstFinish) addTokens(studentId, TRAINING_TOKENS)
+  return firstFinish ? TRAINING_TOKENS : 0
 }
 
 export function findQuizSetLocation(quizSetId) {
@@ -5234,23 +5243,43 @@ function findDojoCardOwner(cardId) {
   return (data.dojoCards || []).find((c) => c.id === cardId)?.studentId || null
 }
 
-function incrementDojoKills(studentId) {
-  const sData = loadStudentData(studentId)
-  if (sData && sData._migrated) {
-    if (!sData.dojoKills) sData.dojoKills = {}
-    sData.dojoKills[studentId] = count(sData.dojoKills[studentId]) + 1
-    saveStudentData(studentId, sData, ['dojoKills'])
-  }
-  const data = loadData()
-  if (!data.dojoKills) data.dojoKills = {}
-  data.dojoKills[studentId] = count(data.dojoKills[studentId]) + 1
-  saveData(data)
-}
+/**
+ * What a token is paid for. Decided 1 December.
+ *
+ * There are four, and all four are the same thing: going back over a
+ * question that was wrong. A card reaching the archive - three correct
+ * answers in a row, finished with - is worth five. A correct answer on the
+ * daily revision, a question finished in the Training Dojo, and an
+ * explanation accepted in Review All are worth one each.
+ *
+ * Nothing else pays. The daily puzzles, the arena and the trivia used to,
+ * and the arena still costs a token to enter.
+ *
+ * These are decided here, in the function that writes the record, and not on
+ * the screen that happened to be open. On the screen an award is lost when a
+ * tab closes between the answer and the render, and paid twice when a
+ * student reloads onto the same card - both of which have happened.
+ */
+const MASTERY_TOKENS = 5
+const REVISION_TOKENS = 1
+const TRAINING_TOKENS = 1
 
+/**
+ * One answer in the Revision Hall.
+ *
+ * Pays only when the card reaches the archive, which is the point: the Hall
+ * is where a wrong answer is worked at until it is right three times, and it
+ * is being finished with that is worth something, not each attempt.
+ *
+ * `masteryPaid` on the card is what stops it paying twice. A card that is
+ * un-archived by a teacher and mastered again does not pay a second time,
+ * because it is the same question.
+ */
 export function recordDojoAnswer(cardId, correct) {
   const studentId = findDojoCardOwner(cardId)
   if (!studentId) return null
   let result = null
+  let mastered = false
   mutateStudentArray(studentId, 'dojoCards', (arr) => {
     const card = arr.find(c => c.id === cardId)
     if (!card) return
@@ -5260,6 +5289,7 @@ export function recordDojoAnswer(cardId, correct) {
       if (card.correctStreak >= 3) {
         card.archived = true
         card.archivedDate = new Date().toISOString()
+        if (!card.masteryPaid) { card.masteryPaid = true; mastered = true }
       } else {
         card.nextReviewDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
       }
@@ -5269,23 +5299,41 @@ export function recordDojoAnswer(cardId, correct) {
     }
     result = { ...card }
   })
-  if (result && result.correctStreak >= 3 && correct) incrementDojoKills(studentId)
-  return result
+  if (!result) return null
+  if (mastered) addTokens(studentId, MASTERY_TOKENS)
+  return { ...result, tokensAwarded: mastered ? MASTERY_TOKENS : 0 }
 }
 
+/**
+ * One answer on the daily revision.
+ *
+ * Unlike the Hall, every correct answer here pays - this is the run a
+ * student is asked to do each day, and getting a question back is the whole
+ * of it. Once per card per day: `tokenPaidDate` means re-running the day, or
+ * reloading onto the same card, pays nothing further.
+ *
+ * An answer that also masters the card pays the mastery five INSTEAD of the
+ * one, not as well. Five is already the larger of the two and a card can
+ * only be finished with once.
+ */
 export function recordCompulsoryRevisionAnswer(cardId, correct) {
   const studentId = findDojoCardOwner(cardId)
   if (!studentId) return null
+  const today = getTodayTriviaKey()
   let result = null
+  let mastered = false
+  let firstToday = false
   mutateStudentArray(studentId, 'dojoCards', (arr) => {
     const card = arr.find(c => c.id === cardId)
     if (!card) return
     card.answerCount = count(card.answerCount) + 1
     if (correct) {
       card.correctStreak = count(card.correctStreak) + 1
+      if (card.tokenPaidDate !== today) { card.tokenPaidDate = today; firstToday = true }
       if (card.correctStreak >= 3) {
         card.archived = true
         card.archivedDate = new Date().toISOString()
+        if (!card.masteryPaid) { card.masteryPaid = true; mastered = true }
       } else {
         card.nextReviewDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString()
       }
@@ -5294,8 +5342,10 @@ export function recordCompulsoryRevisionAnswer(cardId, correct) {
     }
     result = { ...card }
   })
-  if (result && result.correctStreak >= 3 && correct) incrementDojoKills(studentId)
-  return result
+  if (!result) return null
+  const gain = mastered ? MASTERY_TOKENS : (firstToday ? REVISION_TOKENS : 0)
+  if (gain) addTokens(studentId, gain)
+  return { ...result, tokensAwarded: gain, mastered }
 }
 
 export function markDojoAskTeacher(cardId) {
@@ -5337,6 +5387,15 @@ export function getDojoKills(studentId) {
  * a number and threw, every time, after the kills had already been cleared
  * from the student's own record and before the tokens were added. Mastery paid
  * nothing and cost the student their streak.
+ */
+/**
+ * Pays out kills banked before mastery started paying directly.
+ *
+ * Mastering a card used to bank a "kill" that a student redeemed later, five
+ * tokens each. Mastery now pays its five the moment the card archives, so
+ * nothing adds to this counter any more and this function only ever drains
+ * what was already there - at the same five, so no child is short-changed by
+ * the change. When the last backlog is gone this can go with it.
  */
 export function redeemDojoKills(studentId, howMany) {
   const available = getDojoKills(studentId)
@@ -6322,17 +6381,13 @@ export function getDailyGameScores(gameId, scoreOf, studentId = null) {
  * @param {string[]} [cardIds] which cards, for a teacher looking at a bad week
  */
 export function recordDailyRevision(studentId, score, total, cardIds = []) {
-  const data = loadData()
-  const student = data.students?.[studentId]
-  if (!student) return
   const key = getTodayTriviaKey()
-  if (!student.dailyGames) student.dailyGames = {}
-  if (!student.dailyGames[key]) student.dailyGames[key] = {}
   // Re-running the day must not overwrite a real result with a later, emptier
-  // one; the first completed run of the day is the one that counts.
-  const existing = student.dailyGames[key].revision
-  if (existing?.gameOver) return
-  student.dailyGames[key].revision = {
+  // one; the first completed run of the day is the one that counts. Read from
+  // both copies, because the roster now holds only today and the history is
+  // in the record.
+  if (allDailyGames(studentId)[key]?.revision?.gameOver) return
+  const run = {
     score: count(score),
     total: count(total),
     cardIds,
@@ -6340,7 +6395,13 @@ export function recordDailyRevision(studentId, score, total, cardIds = []) {
     won: count(total) > 0 && count(score) === count(total),
     at: new Date().toISOString(),
   }
-  saveData(data)
+  // This used to write straight onto the roster student, which is the one
+  // thing that grew appData/core to its index-entry ceiling. It goes through
+  // the same path as every other daily now: the history to the student's own
+  // record, today alone mirrored to the roster.
+  mutateDailyGames(studentId, (days) => {
+    days[key] = { ...(days[key] || {}), revision: run }
+  })
 }
 
 /**
