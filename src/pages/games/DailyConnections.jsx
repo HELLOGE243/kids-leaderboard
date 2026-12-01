@@ -182,7 +182,7 @@ Each word should be a single word (no spaces). Make the connections tricky — s
         saveDailyGameState(userId, 'connections', { solved: newSolved, mistakes, gameOver: true, won: true })
         awardDailyGameTokens(userId, 'connections', 10)
         if (onWin) onWin()
-        showMsg('Solved! +10 Tokens!')
+        showMsg('Solved!')
       } else {
         saveDailyGameState(userId, 'connections', { solved: newSolved, mistakes, gameOver: false, won: false })
       }

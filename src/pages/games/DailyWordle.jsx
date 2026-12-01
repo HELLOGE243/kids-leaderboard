@@ -147,7 +147,7 @@ function DailyWordle({ userId, onBack, onWin }) {
           awardDailyGameTokens(userId, 'wordle', 10)
           recordWordleSolve(userId)
           if (onWin) onWin()
-          showMsg('You got it! +10 Tokens!')
+          showMsg('You got it!')
         }
         // Both outcomes get the same summary. A student who missed it has
         // more reason to want to know how everyone else went, not less.
@@ -215,11 +215,7 @@ function DailyWordle({ userId, onBack, onWin }) {
       <div className="game-header">
         <button className="btn btn-outline" onClick={onBack}>Back</button>
         <div className="game-title">Wordle</div>
-        <div className="game-reward">
-          {/* Pays tokens, and said coins. */}
-          <img src="/token.png" alt="" style={{ width: 16, height: 16 }} />
-          <span>10</span>
-        </div>
+
       </div>
 
       {message && <div className="wdl-message">{message}</div>}

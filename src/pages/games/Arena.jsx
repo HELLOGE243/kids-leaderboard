@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { getStudentById, spendTokens, addTokens, getArenaElo, updateArenaElo, getArenaTier, findGhostByElo, saveArenaGhost, saveArenaMatch } from '../../data/store.js'
+import { getStudentById, spendTokens, getArenaElo, updateArenaElo, getArenaTier, findGhostByElo, saveArenaGhost, saveArenaMatch } from '../../data/store.js'
 
 function rand(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min
@@ -191,7 +191,8 @@ function Arena({ arenaId, userId, onBack }) {
         eloChange: change,
         newElo
       })
-      if (won) addTokens(userId, 2)
+      // A win used to pay 2 tokens. The entry fee is unchanged - tokens are
+      // still what gets you in - but what you win here is rating.
     }
   }
 
@@ -231,7 +232,7 @@ function Arena({ arenaId, userId, onBack }) {
             Answer questions faster than your opponent's ghost to deal damage. First to knock out all 6 lives wins!
           </p>
           <div className="arena-confirm-reward">
-            Win Reward: <img src="/token.png" alt="" style={{ width: 16, height: 16 }} /> +2 Tokens + ELO
+            Win Reward: ELO rating
           </div>
           {history.length > 0 && (
             <div className="arena-recent">
@@ -331,8 +332,7 @@ function Arena({ arenaId, userId, onBack }) {
           )}
           {result === 'win' && ghost && (
             <div className="arena-result-reward">
-              <img src="/token.png" alt="" style={{ width: 22, height: 22 }} />
-              <span>+2 Tokens earned!</span>
+              <span>Rating updated</span>
             </div>
           )}
           <button className="btn" onClick={onBack} style={{ marginTop: 24 }}>Back to Battlegrounds</button>

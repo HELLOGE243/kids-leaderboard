@@ -89,7 +89,7 @@ The answer should be one word, capitalised. Clues should be 3-8 words each. No c
       saveDailyGameState(userId, 'pinpoint', { revealedClues, guesses: newGuesses, gameOver: true, won: true })
       awardDailyGameTokens(userId, 'pinpoint', coins)
       if (onWin) onWin()
-      showMsg(`Correct! +${coins} Tokens!`)
+      showMsg('Correct!')
     } else if (revealedClues < 5) {
       const next = revealedClues + 1
       setRevealedClues(next)
@@ -141,7 +141,7 @@ The answer should be one word, capitalised. Clues should be 3-8 words each. No c
         </div>
       </div>
 
-      <p className="pp-instructions">Guess the secret word from the clues. Fewer clues = more tokens!</p>
+      <p className="pp-instructions">Guess the secret word from the clues. Fewer clues, better score!</p>
 
       {message && <div className="wdl-message">{message}</div>}
 

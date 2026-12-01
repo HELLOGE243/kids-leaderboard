@@ -377,10 +377,7 @@ words: 30-60 valid English words of 3+ letters that can be traced through adjace
       <div className="game-header">
         <button className="btn btn-outline" onClick={onBack}>Back</button>
         <div className="game-title">Word Hunt</div>
-        <div className="game-reward">
-          <img src="/token.png" alt="" style={{ width: 16, height: 16 }} />
-          <span>10</span>
-        </div>
+
       </div>
 
       {message && <div className="wdl-message">{message}</div>}

@@ -12,10 +12,10 @@ import DailyVocabTrainer from './games/DailyVocabTrainer.jsx'
 import { authedFetch } from '../data/auth.js'
 
 const DAILY_CHALLENGES = [
-  { id: 'wordle', name: 'Wordle', icon: '🟩', desc: 'Guess the 5-letter word in 6 tries', reward: '10 tokens', color: '#538d4e' },
-  { id: 'connections', name: 'Connections', icon: '🔗', desc: 'Find 4 groups of synonyms', reward: '10 tokens', color: '#b59f3b' },
-  { id: 'wordhunt', name: 'Word Hunt', icon: '🔍', desc: 'Drag to trace words in a 4×4 grid', reward: '10 tokens', color: '#4ecdc4' },
-  { id: 'vocabtrainer', name: 'Vocab Trainer', icon: '📖', desc: 'Learn words and fill the passage', reward: '10 tokens', color: '#6a5acd' },
+  { id: 'wordle', name: 'Wordle', icon: '🟩', desc: 'Guess the 5-letter word in 6 tries', reward: 'For the streak', color: '#538d4e' },
+  { id: 'connections', name: 'Connections', icon: '🔗', desc: 'Find 4 groups of synonyms', reward: 'For the streak', color: '#b59f3b' },
+  { id: 'wordhunt', name: 'Word Hunt', icon: '🔍', desc: 'Drag to trace words in a 4×4 grid', reward: 'For the streak', color: '#4ecdc4' },
+  { id: 'vocabtrainer', name: 'Vocab Trainer', icon: '📖', desc: 'Learn words and fill the passage', reward: 'For the streak', color: '#6a5acd' },
 ]
 
 // `hidden` keeps an arena out of the hall without taking it out of the build.
@@ -41,9 +41,10 @@ const MINIGAMES = [
  * Who is holding what, in both currencies.
  *
  * Two boards rather than one combined rank, because the currencies mean
- * different things: coins are earned by doing the work, tokens by playing
- * well here and in revision. A single leaderboard would quietly say one of
- * those mattered more.
+ * different things: coins are earned by doing the work, tokens by going back
+ * over the work that was wrong. Nothing in this hall pays either one - the
+ * games cost tokens to enter and pay in rating and streaks - so a single
+ * leaderboard would quietly say one of those mattered more.
  *
  * The reader's own row is always shown, even when they are nowhere near the
  * top - a leaderboard a child cannot find themselves on is just a list of

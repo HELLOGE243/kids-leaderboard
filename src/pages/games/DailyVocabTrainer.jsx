@@ -278,7 +278,7 @@ Return ONLY the JSON object, no other text.` }],
       <div className="vt-result">
         <div className="vt-result-score" style={{ color: score >= 80 ? '#66bb6a' : score >= 50 ? '#ffab00' : '#ff1744' }}>{correct}/{state.blanks.length}</div>
         <p className="vt-result-label">{score === 100 ? 'Perfect!' : score >= 80 ? 'Great job!' : score >= 50 ? 'Good effort!' : 'Keep practising!'}</p>
-        {coins > 0 && <p className="vt-result-coins">+{coins} tokens earned!</p>}
+
         {compare.played > 1 && (
           <div className="wh-compare">
             <div className="wh-compare-row">

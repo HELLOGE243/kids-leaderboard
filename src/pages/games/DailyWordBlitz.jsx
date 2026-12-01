@@ -204,10 +204,7 @@ Include 20-50 valid English words of 3+ letters that can be made using these 7 l
       <div className="game-header">
         <button className="btn btn-outline" onClick={onBack}>Back</button>
         <div className="game-title">Word Blitz</div>
-        <div className="game-reward">
-          <img src="/token.png" alt="" style={{ width: 16, height: 16 }} />
-          <span>{10}</span>
-        </div>
+
       </div>
 
       {message && <div className="wdl-message">{message}</div>}

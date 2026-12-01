@@ -5966,10 +5966,10 @@ export function completeDailyTrivia(studentId, correct, chosenIndex) {
   data.students[studentId].lastTriviaDate = getTodayTriviaKey()
   data.students[studentId].lastTriviaCorrect = correct
   data.students[studentId].lastTriviaChoice = chosenIndex
-  if (correct) {
-    data.students[studentId].tokens = count(data.students[studentId].tokens) + 1
-    data.students[studentId].tokensEarned = count(data.students[studentId].tokensEarned) + 1
-  }
+  // The trivia used to pay a token for a correct answer. It no longer does:
+  // a general-knowledge question is not a question the student got wrong and
+  // came back to, which is what a token is for now. The answer is still
+  // recorded, because the whole-school comparison on the card reads it.
   saveData(data)
   if (qid) recordTriviaOutcome(qid, correct)
   return correct
@@ -6125,25 +6125,38 @@ export function saveDailyGameState(studentId, gameId, state) {
  * new one, so a student who has already played today cannot play again for
  * tokens.
  */
-export function awardDailyGameTokens(studentId, gameId, amount) {
+/**
+ * Daily puzzles pay nothing. Decided 1 December.
+ *
+ * Tokens are earned by reviewing work, not by playing: a Revision Hall card
+ * reaching archive, a correct answer on the daily revision, finishing a
+ * question in the Training Dojo, and explaining a question in Review All. A
+ * word puzzle is not one of those, however good it is for them.
+ *
+ * The six call sites stay, and the flag is still written, so the games go on
+ * recording that today's puzzle was finished - which is what the
+ * cross-student comparison and the streaks read - and turning payment back
+ * on is one line here rather than seven files. The guard still reads both
+ * copies of the day for the same reason it always did: if this is ever
+ * switched back on, it must not be possible to claim a puzzle twice.
+ *
+ * @param {string} studentId
+ * @param {string} gameId
+ * @param {number} [amount] what it would have paid, under the old rules
+ * @returns {boolean} false, always - nothing was awarded
+ */
+export function awardDailyGameTokens(studentId, gameId, amount = 0) {
   const key = getTodayTriviaKey()
-  // The guard reads BOTH copies, through allDailyGames. Reading only the
-  // record would hand a second payout to any child whose last game was saved
-  // by a tab running the previous build, which writes the roster alone.
   const played = allDailyGames(studentId)[key]?.[gameId]
   if (played?.awarded || played?.coinsAwarded) return false
   if (!(loadData().students || {})[studentId]) return false
-  const gain = count(amount)
   mutateDailyGames(studentId, (days) => {
     days[key] = { ...(days[key] || {}) }
     days[key][gameId] = { ...(days[key][gameId] || {}), awarded: true }
-  }, (student) => {
-    // Tokens stay exactly where they are kept today. Moving a balance is not
-    // this change's business - see mutateDailyGames.
-    student.tokens = count(student.tokens) + gain
-    student.tokensEarned = count(student.tokensEarned) + gain
   })
-  return true
+  console.info(`store: ${studentId} finished ${gameId}; ${count(amount)} token(s) `
+    + 'withheld - daily puzzles do not pay')
+  return false
 }
 
 /**
