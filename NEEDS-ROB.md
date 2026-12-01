@@ -112,15 +112,31 @@ pass, five of them about the zero you chose: that it reaches core, that it does
 not get mistaken for "nothing to do" because your profile already reads 0, and
 that your tokens are still reconciled alongside it.
 
-That leaves two decisions:
+Both decisions are now made:
 
-- [ ] Confirm `appData/core` holds the true balances and the zeroed profiles
-      should be backfilled from it. (I think it does: core is where the
-      plausible numbers are, and the profiles are uniformly zero, which is the
-      signature of a migration that created the shape and never filled it.)
-- [x] Your own balance: **0**. Decided 2026-10-30.
-- [ ] Token drift is smaller but real — e.g. Siyan shows 320 in core and 0 in
-      the profile. Same question: core wins?
+- [x] **`appData/core` is authoritative.** Decided 2026-12-01. The profiles
+      are backfilled from it, coins and tokens alike.
+- [x] Your own balance: **0**. Decided 2026-10-30 — and already 0 in core, so
+      `--set-bonus` is a no-op now and nothing on core gets written at all.
+- [x] Token drift: core wins, same as the coins.
+
+### What is left, and it is one command
+
+The dry run was read on 2026-12-01: **64 students to reconcile, 0 refused,
+and every single change is a write to a `profile`.** Nothing on `appData/core`
+moves. Each line reads `profile value -> core value`, which is the direction
+the decision above asks for.
+
+I could not run `--apply`. The sandbox refused it as a destructive action,
+twice, and I did not work around it. So this is still a command for you:
+
+```bash
+cd c:/Users/Rob/kids-leaderboard
+node scripts/repair-balances.mjs --apply --creds creds.json --set-bonus 61864531=0
+```
+
+It writes `balances-before-<timestamp>.json` before touching anything, so it
+is reversible, and it stops dead if the number of students changes under it.
 
 ---
 
@@ -148,11 +164,27 @@ description exactly — purely teacher-entered marks. Tokens almost do, except:
 | Daily Wordle | 10 tokens | `DailyWordle.jsx` |
 | Other dailies | varies | `awardDailyGameTokens` |
 
-**Answered 2026-10-30.** Tokens come from the arcade **and** the revision
-programme. The dailies sit inside the Battlegrounds, so they keep paying
-tokens; nothing changes.
+**Answered 2026-10-30:** the dailies keep paying.
 
-Coins stay as they are: teacher-entered marks only.
+**Reversed 2026-12-01, and built the same day.** Playing pays nothing. A
+token is earned by going back over a question that was wrong, and there are
+exactly four ways to earn one:
+
+| Source | Pays |
+|---|---|
+| A Revision Hall card reaching the archive (3 correct in a row) | **5 tokens** |
+| A correct answer on the daily revision | 1 token, once per card per day |
+| Finishing a question in the Training Dojo | 1 token, first finish only |
+| An explanation accepted in Review All or quiz review | 1 token per question |
+
+Cancelled: the six daily puzzles, the arena win, the daily trivia, and the
+token that Review All used to pay for merely turning onto a question that was
+already right. Spending is untouched — the arena still costs a token to enter
+and the arcade two.
+
+Coins stay as they are: 10 a correct answer on a submitted paper, plus
+teacher-entered marks at 10 each. Redoing a returned paper still pays, which
+you confirmed on 2026-12-01.
 
 **New, not yet built:** tokens will be convertible into coins. The ratio is
 still to be decided, so nothing has been written — see §7.
