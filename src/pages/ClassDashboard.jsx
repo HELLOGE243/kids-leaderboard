@@ -7,6 +7,8 @@ import {
   getCoursesForOrg,
   onDataChange,
   preloadClassStudents,
+  preloadAllStudents,
+  getQuestionStats,
 } from '../data/store.js'
 import ClassSkills from '../components/ClassSkills.jsx'
 import ClassGroupsPanel from '../components/ClassGroupsPanel.jsx'
@@ -187,6 +189,29 @@ function QuizResultsView({ quizSetId, classStudentIds, onBack, refresh }) {
   const data = useMemo(() => getQuizResultsGrid(quizSetId), [quizSetId, refresh])
   const [sort, setSort] = useState({ key: 'score', asc: false })
   const [activeCell, setActiveCell] = useState(null)
+  /**
+   * The same questions, across the whole school, on first sitting.
+   *
+   * The row above it is this class on its latest attempt, which is the right
+   * figure for "where is my class now". It is the wrong figure for "is this
+   * question any good": a class that was walked through the paper afterwards
+   * reads as though the question were easy. First sitting, every student who
+   * has ever met it, is the one that says something about the question.
+   *
+   * It needs every student read, which a class screen has not done, so it
+   * arrives after the grid rather than holding it up.
+   */
+  // Carries the paper it was read for, so switching papers shows nothing
+  // rather than the last one. Clearing it as the effect runs would be a
+  // setState inside an effect, and a render for no gain.
+  const [school, setSchool] = useState(null)
+  useEffect(() => {
+    let alive = true
+    preloadAllStudents()
+      .then(() => { if (alive) setSchool({ id: quizSetId, ...getQuestionStats(quizSetId) }) })
+      .catch((e) => console.warn('Question statistics could not be read:', e))
+    return () => { alive = false }
+  }, [quizSetId, refresh])
 
   if (!data) return <div className="cd-page"><p>Quiz not found.</p><button className="btn" onClick={onBack}>Back</button></div>
 
@@ -265,6 +290,29 @@ function QuizResultsView({ quizSetId, classStudentIds, onBack, refresh }) {
           {qAvgs.map((avg, i) => (
             <span key={i} className="cd-rg-cell cd-rg-q cd-rg-avg-row">{avg !== null ? `${avg}%` : '—'}</span>
           ))}
+
+          {school?.id === quizSetId && (
+            <>
+              <span className="cd-rg-cell cd-rg-name cd-rg-school-row" title="Every student who has sat this paper, counting their first attempt only">
+                Whole school, first sitting
+                <small className="cd-rg-school-n">{school.students} student{school.students === 1 ? '' : 's'}</small>
+              </span>
+              <span className="cd-rg-cell cd-rg-score cd-rg-school-row">—</span>
+              {Array.from({ length: questionCount }, (_, i) => {
+                const q = school.questions[i]
+                // A figure from one or two children says nothing about a
+                // question, so it is not shown as though it did.
+                const thin = !q || q.seen < 3
+                return (
+                  <span key={i}
+                    className={`cd-rg-cell cd-rg-q cd-rg-school-row${!thin && q.pct < 40 ? ' cd-rg-school-hard' : ''}`}
+                    title={q ? `${q.correct} of ${q.seen} right first time` : undefined}>
+                    {thin ? '·' : `${q.pct}%`}
+                  </span>
+                )
+              })}
+            </>
+          )}
 
           {sorted.map(row => (
             <div key={row.studentId} className="cd-rg-row" style={{ display: 'contents' }}>

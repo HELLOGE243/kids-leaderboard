@@ -3451,8 +3451,15 @@ export function getQuestionStats(sourceId) {
 
   let students = 0
   for (const sData of Object.values(getAllStudentCaches())) {
-    const attempts = [...(sData?.homeworkAttempts || []), ...(sData?.quizAttempts || [])]
-      .filter((a) => a && a.quizId === sourceId)
+    // Homework attempts name the paper quizSetId and standalone quiz attempts
+    // name it quizId. Matching only one of them - which this did at first -
+    // silently ignored every homework attempt in the school, which is nearly
+    // all of them, and the figures came back as though nobody had sat anything.
+    const attempts = [
+      ...(sData?.homeworkAttempts || []),
+      ...(sData?.homeworkRedos || []),
+      ...(sData?.quizAttempts || []),
+    ].filter((a) => a && (a.quizSetId === sourceId || a.quizId === sourceId))
     if (!attempts.length) continue
     // Earliest first, and only the first counts. An attempt with no date is
     // treated as the oldest, because the dateless ones predate the field.

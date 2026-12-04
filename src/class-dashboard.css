@@ -468,3 +468,21 @@
 .cs-group-name { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
 .cs-pick { display: flex; gap: 8px; align-items: center; padding: 5px 4px; font-size: 0.88rem; cursor: pointer; }
 @media (max-width: 720px) { .cs-skill-row { grid-template-columns: minmax(0,1fr) 48px; grid-auto-rows: auto; } .cs-skill-bar, .cs-skill-meta, .cs-skill-strug { grid-column: 1 / -1; } }
+
+/* The whole-school row, under the class row. Quieter than the class figure,
+   because it is context rather than the thing the teacher came to read. */
+.cd-rg-school-row {
+  background: rgba(0,0,0,0.03);
+  color: #4a5568;
+  font-size: 0.78rem;
+  border-top: 1px solid rgba(0,0,0,0.08);
+}
+.cd-rg-name.cd-rg-school-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.25;
+}
+.cd-rg-school-n { opacity: 0.6; font-size: 0.68rem; }
+/* A question most of the school got wrong is the one worth looking at. */
+.cd-rg-school-hard { color: #b91c1c; font-weight: 700; }

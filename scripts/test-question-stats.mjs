@@ -107,7 +107,9 @@ const mcq = (correctIndex) => ({ type: 'multiple-choice', correctIndex })
 const PAPER = {
   'set-1': { id: 'set-1', questions: [mcq(0), mcq(1), mcq(2)] },
 }
-const attempt = (over) => ({ quizId: 'set-1', ...over })
+/** Homework names the paper quizSetId; a standalone quiz names it quizId. */
+const attempt = (over) => ({ quizSetId: 'set-1', ...over })
+const quizAttempt = (over) => ({ quizId: 'set-1', ...over })
 
 {
   const world = {
@@ -150,7 +152,7 @@ const attempt = (over) => ({ quizId: 'set-1', ...over })
   const world = {
     sets: PAPER,
     caches: {
-      a: { quizAttempts: [attempt({ date: '2026-11-01', answers: [0, 1, 2] })] },
+      a: { quizAttempts: [quizAttempt({ date: '2026-11-01', answers: [0, 1, 2] })] },
       b: { homeworkAttempts: [attempt({ date: '2026-11-01', answers: [0, 1, 2] })] },
     },
   }
@@ -176,7 +178,7 @@ const attempt = (over) => ({ quizId: 'set-1', ...over })
   const world = {
     sets: PAPER,
     caches: {
-      a: { homeworkAttempts: [attempt({ quizId: 'another-paper', date: '2026-11-01', answers: [0, 0, 0] })] },
+      a: { homeworkAttempts: [{ quizSetId: 'another-paper', date: '2026-11-01', answers: [0, 0, 0] }] },
       b: { homeworkAttempts: [attempt({ date: '2026-11-01', answers: [0, 1, 2] })] },
     },
   }
@@ -205,6 +207,45 @@ const attempt = (over) => ({ quizId: 'set-1', ...over })
   eq('and so does no paper at all', api.getQuestionStats(''), { students: 0, questions: [] })
 }
 
+{
+  const world = {
+    sets: PAPER,
+    caches: {
+      a: { homeworkAttempts: [attempt({ date: '2026-11-01', answers: [0, 1, 2] })] },
+      b: { quizAttempts: [quizAttempt({ date: '2026-11-01', answers: [0, 1, 2] })] },
+    },
+  }
+  eq('a paper is found under either name it is stored by - quizSetId for homework, quizId for a quiz',
+    build(world).getQuestionStats('set-1').students, 2)
+}
+
+{
+  // A student whose only record of this paper is a redo still counts.
+  const world = {
+    sets: PAPER,
+    caches: { a: { homeworkRedos: [attempt({ date: '2026-11-05', answers: [0, 1, 2] })] } },
+  }
+  eq('a student with only a redo is counted rather than dropped',
+    build(world).getQuestionStats('set-1').students, 1)
+}
+
+{
+  // First attempt, then a redo. The first is what the figures rest on.
+  const world = {
+    sets: PAPER,
+    caches: {
+      a: {
+        homeworkAttempts: [attempt({ date: '2026-11-01', answers: [9, 9, 9] })],
+        homeworkRedos: [attempt({ date: '2026-11-08', answers: [0, 1, 2] })],
+      },
+    },
+  }
+  const { students, questions } = build(world).getQuestionStats('set-1')
+  eq('an attempt and a redo are one student', students, 1)
+  eq('and the first sitting is what counts, not the redo they got right',
+    questions.map((q) => q.correct), [0, 0, 0])
+}
+
 // --- the source property that keeps the two rules one rule ---
 {
   const hw = fs.readFileSync(new URL('../src/pages/HomeworkDashboard.jsx', import.meta.url), 'utf8')
@@ -215,7 +256,7 @@ const attempt = (over) => ({ quizId: 'set-1', ...over })
   ok('it imports them from the store instead',
     hw.includes('isQuestionCorrect, isAnswered }') || hw.includes('isQuestionCorrect,'))
   ok('and the statistics mark with the same function the paper does',
-    /getQuestionStats[\s\S]{0,1400}?isQuestionCorrect\(q, answer\)/.test(store))
+    /getQuestionStats[\s\S]{0,2500}?isQuestionCorrect\(q, answer\)/.test(store))
 }
 
 console.log(`\n${pass} pass, ${fail} fail`)
