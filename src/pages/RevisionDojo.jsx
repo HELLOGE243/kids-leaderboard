@@ -3,7 +3,7 @@ import QuestionPassage from '../components/QuestionPassage.jsx'
 import TrainingDojoLauncher from '../components/TrainingDojoLauncher.jsx'
 import TrainingProgress from '../components/TrainingProgress.jsx'
 import TokenBand from '../components/TokenBand.jsx'
-import { getTrainingRuns, questionForTrainingRun, subjectOfQuizSet } from '../data/store.js'
+import { getTrainingRuns, questionForTrainingRun, subjectOfQuizSet, getTagMap } from '../data/store.js'
 import { loadHeuristics } from '../data/firebase.js'
 import { renderMath } from '../utils/renderMath.js'
 import { prepareMath } from '../utils/mathify.js'
@@ -45,6 +45,9 @@ const STRIPS = [
   { id: 'thinking', name: 'Thinking Skills' },
   { id: 'uncategorised', name: 'Everything else' },
 ]
+
+/** The same four names, by id, for anywhere that shows one card at a time. */
+const STRIP_NAMES = Object.fromEntries(STRIPS.map(({ id, name }) => [id, name]))
 
 /**
  * The emblem on the back of each suit of card.
@@ -1079,12 +1082,23 @@ Return ONLY valid JSON:
         })()}
 
         {tab === 'archive' && (() => {
+          // Built once for the whole list rather than per row: it reads the
+          // shared tag library, and doing that inside a map over a few hundred
+          // archived cards is a few hundred reads of the same thing.
+          const tagNames = getTagMap()
+          const namesOf = (card) => (card.question?.tags || [])
+            .map((id) => tagNames[id]?.name)
+            .filter(Boolean)
           const filtered = archivedCards.filter(c => {
             if (!archiveSearch) return true
             const s = archiveSearch.toLowerCase()
-            const qText = (c.question?.text || c.question?.prompt || '').toLowerCase()
-            const origin = [c.topic, c.courseName, c.quizTitle].filter(Boolean).join(' ').toLowerCase()
-            return qText.includes(s) || origin.includes(s)
+            // The snippet, not question.text. The snippet is plain text, saved
+            // when the card was made; question.text is the live markup.
+            const text = String(c.questionSnippet || c.question?.text || '')
+              .replace(/<[^>]*>/g, ' ').toLowerCase()
+            const rest = [c.topic, c.courseName, c.quizTitle, STRIP_NAMES[hallStripOf(c)], ...namesOf(c)]
+              .filter(Boolean).join(' ').toLowerCase()
+            return text.includes(s) || rest.includes(s)
           })
           return archivedCards.length === 0 ? (
             <div className="dojo-empty">
@@ -1105,25 +1119,42 @@ Return ONLY valid JSON:
               </div>
               <div className="dojo-archive-table">
                 <div className="dojo-archive-thead">
-                  <span className="dojo-archive-th dojo-archive-th-q">Question</span>
-                  <span className="dojo-archive-th dojo-archive-th-origin">Origin</span>
-                  <span className="dojo-archive-th dojo-archive-th-topic">Topic</span>
+                  <span className="dojo-archive-th dojo-archive-th-cat">Category</span>
+                  <span className="dojo-archive-th dojo-archive-th-tags">Tags</span>
+                  <span className="dojo-archive-th dojo-archive-th-origin">From</span>
                   <span className="dojo-archive-th dojo-archive-th-date">Archived</span>
                   <span className="dojo-archive-th dojo-archive-th-action"></span>
                 </div>
                 {filtered.map(card => {
-                  const qText = card.question?.text || card.question?.prompt || 'Question'
-                  const preview = qText.length > 80 ? qText.slice(0, 80) + '…' : qText
-                  const origin = [card.className, card.courseName, card.quizTitle].filter(Boolean).join(' · ') || (card.custom ? 'Uploaded' : '—')
-                  const topic = card.topic || '—'
+                  /* What a question IS, rather than the first 80 characters of
+                     how it is written. The old first column sliced question.text,
+                     which for anything that came out of a quiz set is live HTML -
+                     so students were reading span tags. The question itself is one
+                     button away, drawn properly, in the modal that was already
+                     here. */
+                  const strip = hallStripOf(card)
+                  const tags = namesOf(card)
+                  const origin = [card.className, card.courseName, card.quizTitle].filter(Boolean).join(' · ')
+                    || (card.custom ? 'Uploaded by you' : '—')
+                  const topic = card.topic || ''
                   const dateStr = card.archivedDate ? new Date(card.archivedDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '—'
+                  const open = () => { setArchiveViewCard(card); setArchiveViewSel(-1); setArchiveViewAnswered(false) }
                   return (
-                    <div key={card.id} className="dojo-archive-trow dojo-archive-trow-clickable" onClick={() => { setArchiveViewCard(card); setArchiveViewSel(-1); setArchiveViewAnswered(false) }}>
-                      <span className="dojo-archive-td dojo-archive-td-q" title={qText}>{preview}</span>
+                    <div key={card.id} className="dojo-archive-trow">
+                      <span className="dojo-archive-td dojo-archive-td-cat">
+                        <span className={`dojo-archive-cat dojo-archive-cat-${strip}`}>{STRIP_NAMES[strip]}</span>
+                        {topic && <span className="dojo-archive-topic-sub">{topic}</span>}
+                      </span>
+                      <span className="dojo-archive-td dojo-archive-td-tags">
+                        {tags.length === 0
+                          ? <span className="dojo-archive-untagged">Not tagged</span>
+                          : tags.map((name) => <span key={name} className="dojo-archive-tag">{name}</span>)}
+                      </span>
                       <span className="dojo-archive-td dojo-archive-td-origin">{origin}</span>
-                      <span className="dojo-archive-td dojo-archive-td-topic">{topic}</span>
                       <span className="dojo-archive-td dojo-archive-td-date">{dateStr}</span>
                       <span className="dojo-archive-td dojo-archive-td-action">
+                        <button className="dojo-archive-view-btn" onClick={open}
+                          title={card.questionSnippet || undefined}>View question</button>
                         <button className="dojo-archive-restore-btn" onClick={(e) => { e.stopPropagation(); handleUnarchive(card.id) }}>♻️ Restore</button>
                       </span>
                     </div>

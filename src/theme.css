@@ -11207,11 +11207,11 @@ button.hw-res-qth.active {
   text-transform: uppercase;
   letter-spacing: 1px;
 }
-.dojo-archive-th-q { flex: 3; }
-.dojo-archive-th-origin { flex: 2; }
-.dojo-archive-th-topic { flex: 1.2; }
+.dojo-archive-th-cat { flex: 1.6; }
+.dojo-archive-th-tags { flex: 2.4; }
+.dojo-archive-th-origin { flex: 1.8; }
 .dojo-archive-th-date { flex: 1; }
-.dojo-archive-th-action { flex: 0.8; text-align: right; }
+.dojo-archive-th-action { flex: 1.8; text-align: right; }
 .dojo-archive-trow {
   display: flex;
   align-items: center;
@@ -11242,11 +11242,77 @@ button.hw-res-qth.active {
   white-space: nowrap;
   padding-right: 10px;
 }
-.dojo-archive-td-q { flex: 3; color: rgba(255,255,255,0.9); }
-.dojo-archive-td-origin { flex: 2; font-size: 0.78rem; color: rgba(255,255,255,0.5); }
-.dojo-archive-td-topic { flex: 1.2; }
+.dojo-archive-td-cat { flex: 1.6; display: flex; flex-direction: column; gap: 2px; }
+.dojo-archive-td-tags { flex: 2.4; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.dojo-archive-td-origin { flex: 1.8; font-size: 0.78rem; color: rgba(255,255,255,0.5); }
 .dojo-archive-td-date { flex: 1; font-size: 0.78rem; color: rgba(255,255,255,0.45); }
-.dojo-archive-td-action { flex: 0.8; text-align: right; padding-right: 0; }
+.dojo-archive-td-action { flex: 1.8; display: flex; gap: 6px; justify-content: flex-end; padding-right: 0; }
+
+/* The category, as a chip in the colour of its strip in the hall - so a row
+   here and a strip there are recognisably the same thing. */
+.dojo-archive-cat {
+  align-self: flex-start;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.dojo-archive-cat-reading { background: rgba(96,165,250,0.18); color: #93c5fd; }
+.dojo-archive-cat-math { background: rgba(167,139,250,0.18); color: #c4b5fd; }
+.dojo-archive-cat-thinking { background: rgba(52,211,153,0.18); color: #6ee7b7; }
+.dojo-archive-cat-uncategorised { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.55); }
+.dojo-archive-topic-sub {
+  font-size: 0.72rem;
+  color: rgba(255,255,255,0.45);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dojo-archive-tag {
+  font-size: 0.72rem;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(240,168,29,0.14);
+  color: #f0c46a;
+  white-space: nowrap;
+}
+.dojo-archive-untagged { font-size: 0.72rem; color: rgba(255,255,255,0.3); font-style: italic; }
+.dojo-archive-view-btn {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.06);
+  color: rgba(255,255,255,0.85);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dojo-archive-view-btn:hover { background: rgba(255,255,255,0.14); }
+
+/* A row of chips is taller than a line of text, so the row has to be able to
+   grow rather than clipping the second line of tags. */
+.dojo-archive-trow { align-items: center; min-height: 52px; }
+@media (max-width: 720px) {
+  .dojo-archive-thead { display: none; }
+  .dojo-archive-trow { flex-wrap: wrap; gap: 6px 10px; padding: 12px 10px; }
+  .dojo-archive-td-cat, .dojo-archive-td-tags, .dojo-archive-td-origin,
+  .dojo-archive-td-date, .dojo-archive-td-action { flex: 1 1 100%; }
+  .dojo-archive-td-action { justify-content: flex-start; }
+}
+
+.theme-light .dojo-archive-topic-sub { color: rgba(0,0,0,0.45); }
+.theme-light .dojo-archive-untagged { color: rgba(0,0,0,0.3); }
+.theme-light .dojo-archive-cat-uncategorised { background: rgba(0,0,0,0.06); color: rgba(0,0,0,0.5); }
+.theme-light .dojo-archive-tag { background: rgba(214,138,0,0.12); color: #8a5a00; }
+.theme-light .dojo-archive-view-btn {
+  border-color: rgba(0,0,0,0.15);
+  background: rgba(0,0,0,0.04);
+  color: rgba(0,0,0,0.75);
+}
+.theme-light .dojo-archive-view-btn:hover { background: rgba(0,0,0,0.09); }
 .dojo-archive-restore-btn {
   font-family: var(--font-body);
   font-size: 0.78rem;
@@ -11278,7 +11344,6 @@ button.hw-res-qth.active {
 .theme-light .dojo-archive-trow { border-bottom-color: rgba(0,0,0,0.06); }
 .theme-light .dojo-archive-trow:hover { background: rgba(0,0,0,0.03); }
 .theme-light .dojo-archive-td { color: rgba(0,0,0,0.65); }
-.theme-light .dojo-archive-td-q { color: rgba(0,0,0,0.85); }
 .theme-light .dojo-archive-td-origin { color: rgba(0,0,0,0.45); }
 .theme-light .dojo-archive-td-date { color: rgba(0,0,0,0.4); }
 .theme-light .dojo-archive-restore-btn {
