@@ -12,7 +12,6 @@ import {
   getDojoCardsForStudent,
   getDojoAskTeacherCards,
   getDojoArchivedCards,
-  getDojoEndlessCards,
   getDojoKills,
   recordDojoAnswer,
   markDojoAskTeacher,
@@ -23,7 +22,6 @@ import {
   saveDojoClones,
   reportDojoClone,
   findQuizSetLocation,
-  archiveDojoCard,
   unarchiveDojoCard,
   addCustomDojoCard,
   getDojoTopics,
@@ -34,7 +32,6 @@ import { generateShadowClones } from '../utils/aiChat.js'
 import { authedFetch } from '../data/auth.js'
 import ReportIssueModal from '../components/ReportIssueModal.jsx'
 import AnsweredQuestions from '../components/AnsweredQuestions.jsx'
-
 
 /**
  * The strips of the hall, in the order they are shown.
@@ -399,16 +396,6 @@ function RevisionDojo({ user, onBack, onNavigateToQuiz, initialTab }) {
   const [archiveViewAnswered, setArchiveViewAnswered] = useState(false)
   const [shuffling, setShuffling] = useState(false)
 
-  const [endlessDeck, setEndlessDeck] = useState([])
-  const [endlessIdx, setEndlessIdx] = useState(0)
-  const [endlessSel, setEndlessSel] = useState(-1)
-  const [endlessAnswered, setEndlessAnswered] = useState(false)
-  const [endlessResult, setEndlessResult] = useState(null)
-  const [endlessFlipped, setEndlessFlipped] = useState(false)
-  const [endlessBuilding, setEndlessBuilding] = useState(true)
-  const [endlessTopic, setEndlessTopic] = useState('all')
-  const [endlessCount, setEndlessCount] = useState(10)
-
   const [uploadOpen, setUploadOpen] = useState(false)
   const [uploadImg, setUploadImg] = useState(null)
   const [uploadProcessing, setUploadProcessing] = useState(false)
@@ -420,8 +407,6 @@ function RevisionDojo({ user, onBack, onNavigateToQuiz, initialTab }) {
   const [reportDetails, setReportDetails] = useState('')
 
   const [cardFlipped, setCardFlipped] = useState(false)
-
-
 
   // Everything due, before a strip narrows it. The deck below is what is being
   // practised right now and gets replaced when a strip is chosen or a single
@@ -587,58 +572,6 @@ function RevisionDojo({ user, onBack, onNavigateToQuiz, initialTab }) {
     setArchiveIdx(i => (i + 1) % archiveDeck.length)
   }
 
-  function initEndless(topic, count) {
-    const t = topic !== undefined ? topic : endlessTopic
-    const c = count !== undefined ? count : endlessCount
-    const cards = getDojoEndlessCards(user.id, { topic: t, count: c })
-    const shuffled = shuffleArray(cards)
-    setEndlessDeck(shuffled)
-    setEndlessIdx(0)
-    setEndlessSel(-1)
-    setEndlessAnswered(false)
-    setEndlessResult(null)
-    setEndlessFlipped(false)
-  }
-
-  function startEndlessSession() {
-    initEndless(endlessTopic, endlessCount)
-    setEndlessBuilding(false)
-  }
-
-  function handleEndlessFlip() { setEndlessFlipped(true) }
-
-  function handleEndlessSubmit() {
-    if (endlessAnswered || endlessSel === -1) return
-    const card = endlessDeck[endlessIdx]
-    const correct = endlessSel === (card.question.correctIndex ?? card.question.correct)
-    setEndlessResult(correct ? 'correct' : 'wrong')
-    setEndlessAnswered(true)
-  }
-
-  function nextEndlessCard() {
-    setEndlessSel(-1); setEndlessAnswered(false); setEndlessResult(null); setEndlessFlipped(false)
-    if (endlessIdx + 1 >= endlessDeck.length) {
-      setEndlessBuilding(true)
-    } else {
-      setEndlessIdx(i => i + 1)
-    }
-  }
-
-  function handleEndlessArchive() {
-    const card = endlessDeck[endlessIdx]
-    if (!card) return
-    archiveDojoCard(card.id)
-    const newDeck = endlessDeck.filter((_, i) => i !== endlessIdx)
-    setEndlessDeck(newDeck)
-    if (newDeck.length === 0) {
-      setEndlessBuilding(true)
-    } else if (endlessIdx >= newDeck.length) {
-      setEndlessIdx(0)
-    }
-    setEndlessSel(-1); setEndlessAnswered(false); setEndlessResult(null); setEndlessFlipped(false)
-    setRefresh(r => r + 1)
-  }
-
   function handleUnarchive(cardId) {
     unarchiveDojoCard(cardId)
     setArchiveDeck(prev => prev.filter(c => c.id !== cardId))
@@ -714,7 +647,6 @@ Return ONLY valid JSON:
     setUploadPreview(null)
     setUploadTopic('')
     setRefresh(r => r + 1)
-    initEndless()
   }
 
   function renderQuestionCard(q, sel, isAnswered, res, onSelect, { centerContent, rightContent, leftContent, onBack: onBack2, encounter, source, sourceId, difficulty, onReportError } = {}) {
@@ -881,11 +813,8 @@ Return ONLY valid JSON:
             Answers
             {unreadAnswers > 0 && <span className="dojo-tab-badge dojo-tab-badge-green">{unreadAnswers}</span>}
           </button>
-          <button className={`dojo-tab ${tab === 'endless' ? 'dojo-tab-active' : ''}`} onClick={() => { setTab('endless'); setEndlessBuilding(true) }}>
-            Endless Practice
-          </button>
           <button className={`dojo-tab ${tab === 'progress' ? 'dojo-tab-active' : ''}`} onClick={() => { setTab('progress'); setAskViewCard(null) }} style={{ position: 'relative' }}>
-            &#128218; My Progress
+            &#128218; My Dojo Progress
             {unfinishedTraining > 0 && <span className="dojo-tab-badge dojo-tab-badge-yellow">{unfinishedTraining}</span>}
           </button>
           <button className={`dojo-tab ${tab === 'archive' ? 'dojo-tab-active' : ''}`} onClick={() => { setTab('archive'); if (archivedCards.length > 0) setArchiveDeck(shuffleArray(archivedCards)); setArchiveIdx(0); setArchiveSel(-1); setArchiveAnswered(false); setArchiveResult(null); setArchiveFlipped(false) }}>
@@ -893,7 +822,13 @@ Return ONLY valid JSON:
           </button>
         </div>
 
-        <div className="dojo-total-box">{allCards.length + archivedCards.length} question{allCards.length + archivedCards.length !== 1 ? 's' : ''} stored</div>
+        {/* The only way in to the uploader used to be a button inside Endless
+            Practice, so taking that tab out took the uploader with it. Here it
+            is reachable from every tab, which is where it should have been. */}
+        <div className="dojo-total-row">
+          <div className="dojo-total-box">{allCards.length + archivedCards.length} question{allCards.length + archivedCards.length !== 1 ? 's' : ''} stored</div>
+          <button className="dojo-topbar-btn dojo-topbar-upload" onClick={() => setUploadOpen(true)}>📷 Upload a question</button>
+        </div>
 
         {/* Everything still to put right, whether it is due or resting. Without
             this the hall could hold a dozen questions and show an empty room,
@@ -1109,133 +1044,6 @@ Return ONLY valid JSON:
             line of text in a popup. */}
         {tab === 'answers' && (
           <AnsweredQuestions user={user} onChanged={() => setRefresh(r => r + 1)} />
-        )}
-
-        {/* ===== ENDLESS PRACTICE TAB ===== */}
-        {tab === 'endless' && (
-          endlessBuilding ? (() => {
-            const topics = getDojoTopics(user.id)
-            const topicKeys = Object.keys(topics)
-            const allCount = Object.values(topics).reduce((s, n) => s + n, 0)
-            const availableCount = endlessTopic === 'all' ? allCount : (topics[endlessTopic] || 0)
-            return (
-              <div className="dojo-endless-layout">
-                <div className="dojo-session-builder">
-                  <div className="dojo-session-header">
-                    <span className="dojo-session-icon">🃏</span>
-                    <p className="dojo-session-title">Build Your Session</p>
-                    <p className="dojo-session-sub">Choose a subject and deck size, then hit go.</p>
-                  </div>
-
-                  {allCount === 0 ? (
-                    <div className="dojo-session-empty">
-                      <p className="dojo-empty-sub">No cards yet — incorrect quiz answers will appear here.</p>
-                    </div>
-                  ) : (
-                    <div className="dojo-session-body">
-                      <div className="dojo-session-section">
-                        <p className="dojo-session-label">Subject</p>
-                        <div className="dojo-session-pills">
-                          <button className={`dojo-session-pill ${endlessTopic === 'all' ? 'dojo-session-pill-active' : ''}`} onClick={() => setEndlessTopic('all')}>
-                            All ({allCount})
-                          </button>
-                          {topicKeys.map(t => (
-                            <button key={t} className={`dojo-session-pill ${endlessTopic === t ? 'dojo-session-pill-active' : ''}`} onClick={() => setEndlessTopic(t)}>
-                              {t} ({topics[t]})
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="dojo-session-section">
-                        <p className="dojo-session-label">Deck Size</p>
-                        <div className="dojo-session-counts">
-                          {[5, 10].filter(n => n <= availableCount).map(n => (
-                            <button key={n} className={`dojo-session-count ${endlessCount === n ? 'dojo-session-count-active' : ''}`} onClick={() => setEndlessCount(n)}>
-                              {n} cards
-                            </button>
-                          ))}
-                          <button className={`dojo-session-count ${endlessCount === availableCount ? 'dojo-session-count-active' : ''}`} onClick={() => setEndlessCount(availableCount)}>
-                            All ({availableCount})
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="dojo-session-actions">
-                        <button className="dojo-session-go" onClick={startEndlessSession} disabled={availableCount === 0}>
-                          Let's Go!
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="dojo-endless-or">
-                  <div className="dojo-endless-or-line" />
-                  <span className="dojo-endless-or-text">OR</span>
-                  <div className="dojo-endless-or-line" />
-                </div>
-
-                <div className="dojo-upload-section">
-                  <span className="dojo-upload-section-icon">📷</span>
-                  <p className="dojo-upload-section-title">Upload Your Own Questions</p>
-                  <p className="dojo-upload-section-sub">Add custom questions from photos of worksheets, textbooks, or past papers — or drag and drop an image here!</p>
-                  <button className="dojo-upload-section-btn" onClick={() => setUploadOpen(true)}>📷 Upload Questions</button>
-                </div>
-              </div>
-            )
-          })()
-          : endlessDeck.length === 0 ? (
-            <div className="dojo-empty">
-              <span className="dojo-empty-icon">🃏</span>
-              <p className="dojo-empty-title">No matching cards</p>
-              <p className="dojo-empty-sub">Try a different subject or add more questions.</p>
-              <button className="dojo-topbar-btn dojo-topbar-shuffle" style={{ marginTop: 12 }} onClick={() => setEndlessBuilding(true)}>← Back to Session Builder</button>
-            </div>
-          ) : (
-            <div className="dojo-arena">
-              <div className="dojo-archive-topbar">
-                <span className="dojo-progress-label">Card {endlessIdx + 1} of {endlessDeck.length}{endlessTopic !== 'all' ? ` · ${endlessTopic}` : ''}</span>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button className="dojo-topbar-btn dojo-topbar-shuffle" onClick={() => setEndlessBuilding(true)}>← New Session</button>
-                  <button className={`dojo-topbar-btn dojo-topbar-shuffle ${shuffling ? 'dojo-shuffling' : ''}`} onClick={() => { setShuffling(true); setTimeout(() => { initEndless(); setShuffling(false) }, 400) }} disabled={shuffling}>
-                    🔀 Shuffle
-                  </button>
-                  <button className="dojo-topbar-btn dojo-topbar-upload" onClick={() => setUploadOpen(true)}>📷 Upload</button>
-                </div>
-              </div>
-
-              <div className={`dojo-deck-wrapper ${shuffling ? 'dojo-deck-shuffling' : ''}`}>
-                <div className={`dojo-flip-container ${endlessFlipped ? 'dojo-flipped' : ''}`}>
-                  <div className="dojo-flip-inner">
-                    <div className="dojo-flip-front">
-                      {renderCardBack(handleEndlessFlip, endlessDeck.length - endlessIdx)}
-                    </div>
-                    <div className="dojo-flip-back">
-                      {endlessDeck[endlessIdx] && renderQuestionCard(
-                        endlessDeck[endlessIdx].question, endlessSel, endlessAnswered, endlessResult,
-                        (oi) => { if (!endlessAnswered) setEndlessSel(oi) },
-                        {
-                          source: [endlessDeck[endlessIdx].className, endlessDeck[endlessIdx].topic, endlessDeck[endlessIdx].courseName, endlessDeck[endlessIdx].quizTitle].filter(Boolean).join(' · ') || 'My Questions',
-                          sourceId: endlessDeck[endlessIdx].sourceId,
-                          centerContent: endlessAnswered ? <span className={`dojo-feedback-text ${endlessResult === 'correct' ? 'dojo-fb-correct' : 'dojo-fb-wrong'}`}>
-                              {endlessResult === 'correct' ? 'Correct!' : 'Incorrect'}
-                            </span> : null,
-                          rightContent: !endlessAnswered
-                            ? <button className="qt-submit-btn" disabled={endlessSel === -1} onClick={handleEndlessSubmit}>Submit</button>
-                            : <div style={{ display: 'flex', gap: 8 }}>
-                                <button className="dojo-endless-archive-btn" onClick={handleEndlessArchive} title="Send to archive">📦 Send to Archive</button>
-                                <button className="qt-nav-btn qt-nav-next" onClick={nextEndlessCard}>Next &#9654;</button>
-                              </div>,
-                          onReportError: () => setReportOpen({ sourceId: endlessDeck[endlessIdx]?.sourceId, qIndex: endlessDeck[endlessIdx]?.questionIndex || 0, question: endlessDeck[endlessIdx]?.question, questionId: endlessDeck[endlessIdx]?.questionId })
-                        }
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )
         )}
 
         {/* ===== ARCHIVED TAB ===== */}

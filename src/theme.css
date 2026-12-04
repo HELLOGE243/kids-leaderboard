@@ -3554,7 +3554,11 @@ select.landing-input option { background: #1a1a2e; color: #fff; }
 .qt-nav-done { background: #4caf50; color: #fff; }
 .qt-nav-done:hover { background: #388e3c; }
 .qt-bottom-left { flex: 1; display: flex; align-items: stretch; min-width: 0; }
-.qt-bottom-center { flex: 1; display: flex; justify-content: center; min-width: 0; }
+/* align-items, which this did not have: the columns either side are
+   stretched, so without it the feedback text rendered against the top of the
+   bar rather than in the middle of it. "Kept in your revision deck" sat high
+   on the daily revision card for that reason. */
+.qt-bottom-center { flex: 1; display: flex; align-items: center; justify-content: center; min-width: 0; }
 .qt-bottom-right { flex: 1; display: flex; align-items: stretch; justify-content: flex-end; gap: 0; min-width: 0; }
 .qt-submit-btn {
   font-family: Arial, Helvetica, sans-serif;
@@ -21734,4 +21738,13 @@ form[aria-busy="true"] input, form[aria-busy="true"] select { opacity: 0.6; curs
 @media (prefers-reduced-motion: reduce) {
   .tb-strip, .tb-shimmer, .tb-text { animation-duration: .01ms; animation-iteration-count: 1; }
   .tb-coins { display: none; }
+}
+
+/* The stored-questions count and the way in to the uploader, on one line. */
+.dojo-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }

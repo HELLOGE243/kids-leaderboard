@@ -61,7 +61,17 @@ const build = new Function('deps', `
            getDailyGameStats, getDailyGameHistory }
 `)
 
-const TODAY = '2026-12-01'
+/**
+ * Today, as the code under test computes it: the browser's own local date.
+ *
+ * This was a fixed string, and it broke by itself the first time the date
+ * rolled over - getDailyGameHistory walks back from the real clock, so a
+ * suite with a frozen today sees no streak at all.
+ */
+const dayKey = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d }
+const TODAY = dayKey(new Date())
 
 /**
  * A school of one or two students, with a roster and per-student records that
@@ -267,10 +277,7 @@ const recordWith = (dailyGames, profile = {}) => ({
 {
   const days = {}
   for (let i = 0; i < 5; i++) {
-    const d = new Date(TODAY)
-    d.setDate(d.getDate() - i)
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    days[key] = { wordle: { gameOver: true, won: true } }
+    days[dayKey(daysAgo(i))] = { wordle: { gameOver: true, won: true } }
   }
   const { api } = world({
     roster: { '1': { name: 'A', dailyGames: { [TODAY]: days[TODAY] } } },
@@ -303,9 +310,7 @@ const recordWith = (dailyGames, profile = {}) => ({
 
 {
   // Today unplayed must not read as a broken streak at breakfast.
-  const yesterday = new Date(TODAY)
-  yesterday.setDate(yesterday.getDate() - 1)
-  const yKey = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`
+  const yKey = dayKey(daysAgo(1))
   const { api } = world({
     roster: { '1': { name: 'A' } },
     records: { '1': recordWith({ [yKey]: { wordle: { gameOver: true, won: true } } }) },
