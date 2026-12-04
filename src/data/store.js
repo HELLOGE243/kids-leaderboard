@@ -3394,6 +3394,84 @@ export const WRITING_MAX = 25
  * handed in before the rename will say "free-writing" for as long as they are
  * kept, which is for ever.
  */
+/**
+ * Whether one answer to one question is right.
+ *
+ * This lived privately inside HomeworkDashboard, which meant anything else
+ * that had to mark an answer kept its own copy of the rule - and a second
+ * copy of a marking rule is a second chance to mark a child wrong. The
+ * per-question statistics below mark with this, so they agree with the paper
+ * by construction rather than by someone remembering to change both.
+ */
+export function isQuestionCorrect(q, answer) {
+  const type = q?.type || 'multiple-choice'
+  if (type === 'multiple-choice' || type === 'multi-description') return answer === q?.correctIndex
+  if (type === 'dropdown-cloze') return Array.isArray(answer) && !!q?.blanks?.every((b, i) => answer[i] === b.correctIndex)
+  if (type === 'drag-drop' || type === 'drag-sentence' || type === 'drag-summary') return Array.isArray(answer) && !!q?.correctOrder?.every((c, i) => answer[i] === c)
+  if (type === 'multi-matching') return Array.isArray(answer) && !!q?.matchQuestions?.every((mq, i) => answer[i] === mq.correctExtract)
+  return false
+}
+
+/** Whether the student put anything down at all. */
+export function isAnswered(answer, type) {
+  if (isWritingType(type)) return typeof answer === 'string' && answer.trim().length > 0
+  if (type === 'free-response') return !!String(answer?.text || '').trim()
+  if (Array.isArray(answer)) return answer.some((x) => x !== -1)
+  return answer !== -1 && answer !== undefined && answer !== null
+}
+
+/**
+ * How the school has done on each question of one paper.
+ *
+ * Computed from the attempts that are already stored, not from a counter kept
+ * as answers come in. Every attempt has always carried its per-question
+ * answers, so the entire history is already there to read: a counter would
+ * have started at zero and been honest only about the future, and keeping it
+ * would have meant letting students write to it, which is a thing to poison.
+ *
+ * One attempt a student - their first. A redo is the same child answering the
+ * same question again, and counting it twice would weigh whoever came back
+ * most heavily into how hard the question looks.
+ *
+ * Only students whose records are loaded on this device are counted, so a
+ * teacher screen should preloadClassStudents or preloadAllStudents first.
+ * `students` says how many were actually read, so a screen can be honest
+ * about what the figures rest on.
+ *
+ * @param {string} sourceId the quiz set
+ * @returns {{students: number, questions: Array<{index: number, id: string|null, seen: number, correct: number, pct: number|null}>}}
+ */
+export function getQuestionStats(sourceId) {
+  const set = getImportedQuizSet(sourceId)
+  const questions = set?.questions || []
+  const tally = questions.map((q, index) => ({
+    index, id: q?.id || null, seen: 0, correct: 0, pct: null,
+  }))
+  if (!sourceId || !questions.length) return { students: 0, questions: tally }
+
+  let students = 0
+  for (const sData of Object.values(getAllStudentCaches())) {
+    const attempts = [...(sData?.homeworkAttempts || []), ...(sData?.quizAttempts || [])]
+      .filter((a) => a && a.quizId === sourceId)
+    if (!attempts.length) continue
+    // Earliest first, and only the first counts. An attempt with no date is
+    // treated as the oldest, because the dateless ones predate the field.
+    attempts.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))
+    const first = attempts[0]
+    students++
+    questions.forEach((q, i) => {
+      const answer = (first.answers || [])[i]
+      if (!isAnswered(answer, q?.type)) return
+      tally[i].seen++
+      if (isQuestionCorrect(q, answer)) tally[i].correct++
+    })
+  }
+  for (const row of tally) {
+    row.pct = row.seen ? Math.round((row.correct / row.seen) * 100) : null
+  }
+  return { students, questions: tally }
+}
+
 export function isWritingType(type) {
   // 'free-writing' is the name the first version used. Answer keys in the
   // archive are written once and never altered, so papers sat under that name

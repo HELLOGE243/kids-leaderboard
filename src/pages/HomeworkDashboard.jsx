@@ -79,7 +79,7 @@ import { stopSpeaking } from '../utils/speech.js'
 import { checkExplanation, parseExplanation, generateWordDefinition, generateExplanation } from '../utils/aiChat.js'
 import { classCorrectPct } from '../data/classStats.js'
 import TrainingDojoLauncher from '../components/TrainingDojoLauncher.jsx'
-import { subjectOfQuizSet } from '../data/store.js'
+import { subjectOfQuizSet, isQuestionCorrect, isAnswered } from '../data/store.js'
 
 const TRIAL_INSTRUCTIONS = {
   'sel-reading': { heading: 'Selective High School Placement Practice Test', subject: 'Reading', body: `<p><b>INSTRUCTIONS</b></p><p><b>Please read these instructions carefully.</b></p><p>You have <b>45 minutes</b> to complete <b>17 questions</b> in this test.</p><p>For Questions 1–8, choose <b>one</b> correct answer to each question.</p><p>For Question 9, choose the <b>eight</b> correct answers.</p><p>For Questions 10–15, choose <b>one</b> correct answer to each question.</p><p>For Question 16, choose the <b>six</b> correct answers.</p><p>For Question 17, choose the <b>ten</b> correct answers.</p><p>You will <b>not</b> lose marks for incorrect answers, so you should attempt <b>all</b> questions.</p><p>Please note that some words and phrases are in bold in the texts as they are referred to in some questions.</p><p>Calculators and dictionaries are not allowed.</p>` },
@@ -332,21 +332,9 @@ function HwResults({ title, score, total, pct, coins, grade, gradeColor, rank, t
   )
 }
 
-function isQuestionCorrect(q, answer) {
-  const type = q.type || 'multiple-choice'
-  if (type === 'multiple-choice' || type === 'multi-description') return answer === q.correctIndex
-  if (type === 'dropdown-cloze') return Array.isArray(answer) && q.blanks?.every((b, i) => answer[i] === b.correctIndex)
-  if (type === 'drag-drop' || type === 'drag-sentence' || type === 'drag-summary') return Array.isArray(answer) && q.correctOrder?.every((c, i) => answer[i] === c)
-  if (type === 'multi-matching') return Array.isArray(answer) && q.matchQuestions?.every((mq, i) => answer[i] === mq.correctExtract)
-  return false
-}
-
-function isAnswered(answer, type) {
-  if (isWritingType(type)) return typeof answer === 'string' && answer.trim().length > 0
-  if (type === 'free-response') return !!String(answer?.text || '').trim()
-  if (Array.isArray(answer)) return answer.some(x => x !== -1)
-  return answer !== -1
-}
+// isQuestionCorrect and isAnswered now live in the store, so that the
+// per-question statistics mark an answer exactly as this paper did. They were
+// private here, and a copy of a marking rule is a copy that can disagree.
 
 function HomeworkDashboard({ user, onBack, initialNav }) {
   const [activeCourse, setActiveCourse] = useState(initialNav?.courseId || null)
