@@ -91,8 +91,17 @@ const MAX_TOKENS_CEILING = 4000
 /** A day's calls, by who is asking. */
 const DAILY_CALLS = { student: 120, parent: 20, teacher: 1500 }
 
-/** The whole request body, as a guard against a prompt built to be expensive. */
-const MAX_BODY_CHARS = 120000
+/**
+ * The whole request body, as a guard against a prompt built to be expensive.
+ *
+ * It was 120,000, which is about 88 KB of base64 image - so the question
+ * uploader, whose whole purpose is sending a photo, was refused every time a
+ * student used it. The browser now shrinks a photo to 380 KB before sending
+ * (see imageForAi), and this leaves room for that plus the prompt around it.
+ * Anthropic itself accepts 5 MB an image; this is far below that, and still
+ * small enough that a text prompt cannot be made expensive by length.
+ */
+const MAX_BODY_CHARS = 600000
 
 /**
  * Counts one call against today's allowance, and says whether to serve it.

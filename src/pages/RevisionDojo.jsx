@@ -5,6 +5,7 @@ import TrainingProgress from '../components/TrainingProgress.jsx'
 import TokenBand from '../components/TokenBand.jsx'
 import { getTrainingRuns, questionForTrainingRun, subjectOfQuizSet, getTagMap } from '../data/store.js'
 import { loadHeuristics } from '../data/firebase.js'
+import { imageForAi } from '../data/imageStore.js'
 import { renderMath } from '../utils/renderMath.js'
 import { prepareMath } from '../utils/mathify.js'
 import {
@@ -403,6 +404,7 @@ function RevisionDojo({ user, onBack, onNavigateToQuiz, initialTab }) {
   const [uploadImg, setUploadImg] = useState(null)
   const [uploadProcessing, setUploadProcessing] = useState(false)
   const [uploadPreview, setUploadPreview] = useState(null)
+  const [uploadError, setUploadError] = useState(null)
   const [uploadTopic, setUploadTopic] = useState('')
   const [dragActive, setDragActive] = useState(false)
   const [reportOpen, setReportOpen] = useState(null)
@@ -587,16 +589,30 @@ function RevisionDojo({ user, onBack, onNavigateToQuiz, initialTab }) {
     processImageFile(file)
   }
 
+  /**
+   * A photo of a question becomes a revision card.
+   *
+   * The photo is shrunk before it is sent. It used to go as it arrived, and
+   * the proxy refuses anything over its body cap - about 88 KB of image at
+   * the time - so every photo from a phone was turned away. Worse, nothing
+   * read the response status, so a refusal produced no preview and no
+   * message: the student was left looking at their own photo, waiting.
+   */
   async function processImageFile(file) {
     if (!file || !file.type.startsWith('image/')) return
     setUploadProcessing(true)
     setUploadPreview(null)
+    setUploadError(null)
 
     const reader = new FileReader()
     reader.onload = async () => {
-      const base64 = reader.result.split(',')[1]
-      const mediaType = file.type || 'image/jpeg'
       setUploadImg(reader.result)
+      const small = await imageForAi(file)
+      if (!small) {
+        setUploadError('That picture could not be read. A photo or a screenshot saved as JPEG or PNG works best.')
+        setUploadProcessing(false)
+        return
+      }
       try {
         const res = await authedFetch('/api/claude/v1/messages', {
           method: 'POST',
@@ -607,7 +623,7 @@ function RevisionDojo({ user, onBack, onNavigateToQuiz, initialTab }) {
             messages: [{
               role: 'user',
               content: [
-                { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
+                { type: 'image', source: { type: 'base64', media_type: small.mediaType, data: small.data } },
                 { type: 'text', text: `This is a photo of a question from a student's textbook or worksheet. Convert it into a multiple-choice question with 4 options.
 
 Return ONLY valid JSON:
@@ -621,21 +637,38 @@ Return ONLY valid JSON:
             }]
           })
         })
-        const data = await res.json()
+        const data = await res.json().catch(() => ({}))
+        // The proxy says useful things - out of allowance for today, too
+        // long, not signed in - and they all used to arrive as silence.
+        if (!res.ok) {
+          console.warn(`Question upload: the proxy answered ${res.status}`, data)
+          setUploadError(data?.error?.message
+            || `That did not get through (error ${res.status}). Try again in a moment.`)
+          setUploadProcessing(false)
+          return
+        }
         const text = data.content?.[0]?.text || ''
         const match = text.match(/\{[\s\S]*\}/)
-        if (match) {
-          const parsed = JSON.parse(match[0])
-          if (parsed.error) {
-            alert(parsed.error)
-            setUploadProcessing(false)
-            return
-          }
-          setUploadPreview(parsed)
+        if (!match) {
+          setUploadError('The question could not be read from that picture. Try a straighter, closer photo of one question.')
+          setUploadProcessing(false)
+          return
         }
+        const parsed = JSON.parse(match[0])
+        if (parsed.error) {
+          setUploadError(parsed.error)
+          setUploadProcessing(false)
+          return
+        }
+        if (!parsed.text || !Array.isArray(parsed.options) || parsed.options.filter(Boolean).length < 2) {
+          setUploadError('That came back as something other than a question. Try a photo of a single question with its answer choices.')
+          setUploadProcessing(false)
+          return
+        }
+        setUploadPreview(parsed)
       } catch (err) {
         console.error('Image processing failed:', err)
-        alert('Failed to process image. Try again.')
+        setUploadError('Something went wrong sending that picture. Try again.')
       }
       setUploadProcessing(false)
     }
@@ -1231,13 +1264,13 @@ Return ONLY valid JSON:
       })()}
 
       {uploadOpen && (
-        <div className="dojo-upload-overlay" onClick={() => { setUploadOpen(false); setUploadImg(null); setUploadPreview(null) }}>
+        <div className="dojo-upload-overlay" onClick={() => { setUploadOpen(false); setUploadImg(null); setUploadPreview(null); setUploadError(null) }}>
           <div className="dojo-upload-modal" onClick={e => e.stopPropagation()} tabIndex={-1}
             onDragOver={e => { e.preventDefault(); e.stopPropagation(); if (!uploadImg) setDragActive(true) }}
             onDrop={e => { e.preventDefault(); e.stopPropagation(); setDragActive(false); if (!uploadImg) { const f = e.dataTransfer.files?.[0]; if (f) processImageFile(f) } }}
             onPaste={e => { if (uploadImg) return; const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (item) { e.preventDefault(); processImageFile(item.getAsFile()) } }}
           >
-            <button className="bg-profile-close" onClick={() => { setUploadOpen(false); setUploadImg(null); setUploadPreview(null) }}>✕</button>
+            <button className="bg-profile-close" onClick={() => { setUploadOpen(false); setUploadImg(null); setUploadPreview(null); setUploadError(null) }}>✕</button>
             <div className="dojo-upload-title">Upload a Question</div>
             <p className="dojo-upload-sub">Take a photo of a question from your textbook — AI will convert it into a revision card.</p>
 
@@ -1259,6 +1292,15 @@ Return ONLY valid JSON:
               <div className="dojo-upload-processing">
                 <div className="bg-trivia-spinner" />
                 <span>Processing your question...</span>
+              </div>
+            )}
+
+            {uploadError && (
+              <div className="dojo-upload-error" role="alert">
+                <span className="dojo-upload-error-icon">!</span>
+                <span>{uploadError}</span>
+                <button className="dojo-upload-error-retry"
+                  onClick={() => { setUploadImg(null); setUploadError(null) }}>Try another picture</button>
               </div>
             )}
 

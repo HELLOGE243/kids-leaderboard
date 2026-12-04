@@ -225,3 +225,86 @@ export function findImageRefs(html) {
   const regex = /idb:\/\/(img-[a-z0-9-]+)/g
   return [...html.matchAll(regex)].map((m) => m[1])
 }
+
+// ------------------------------------------------------------
+// Sending a photo to the model
+//
+// The question uploader read the file the student chose and posted its base64
+// straight at the proxy, which refuses any body over 120,000 characters -
+// about 88 KB of image. A photo from a phone is one to five megabytes, so the
+// headline feature of the uploader, "take a photo of a question from your
+// textbook", failed every single time and said nothing when it did.
+//
+// So the photo is shrunk here first, to something the model reads just as well:
+// Anthropic's own guidance is that there is nothing to gain past about 1568px
+// on the long edge, and a question on a page is legible far below that.
+// ------------------------------------------------------------
+
+/** Long edge, in order of preference. A page of text is readable at all of these. */
+const AI_DIMS = [1400, 1100, 880, 680]
+
+/** Re-encoding quality, tried in order at each size. */
+const AI_QUALITIES = [0.82, 0.68, 0.5]
+
+/** The byte budget. Base64 is a third bigger again, and the proxy allows 600k. */
+const AI_MAX_BYTES = 380 * 1024
+
+/**
+ * Shrinks an image until it is small enough to send to the model.
+ *
+ * Tries each size at each quality, largest and best first, and returns the
+ * first that fits the budget - so a clean screenshot is sent nearly as it
+ * arrived, and only a big photo is pushed down to 680px.
+ *
+ * @param {Blob} file what the student chose
+ * @param {{maxBytes?: number}} [opts]
+ * @returns {Promise<{data: string, mediaType: string, bytes: number} | null>}
+ *   null when the image cannot be decoded at all - an unsupported camera
+ *   format, most likely - or cannot be brought under the budget.
+ */
+export async function imageForAi(file, { maxBytes = AI_MAX_BYTES } = {}) {
+  let bitmap
+  try {
+    bitmap = await createImageBitmap(file)
+  } catch {
+    // Some phones hand over HEIC, which not every browser can decode.
+    return null
+  }
+  try {
+    const longest = Math.max(bitmap.width, bitmap.height)
+    for (const dim of AI_DIMS) {
+      const scale = Math.min(1, dim / longest)
+      const w = Math.max(1, Math.round(bitmap.width * scale))
+      const h = Math.max(1, Math.round(bitmap.height * scale))
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, w, h)
+      for (const quality of AI_QUALITIES) {
+        const blob = await new Promise((r) => canvas.toBlob(r, 'image/webp', quality))
+        if (!blob) continue
+        if (blob.size > maxBytes) continue
+        return {
+          data: await blobToBase64(blob),
+          mediaType: blob.type || 'image/webp',
+          bytes: blob.size,
+        }
+      }
+    }
+    return null
+  } finally {
+    bitmap.close?.()
+  }
+}
+
+/** Base64 without the data-URI prefix, which is what the API wants. */
+async function blobToBase64(blob) {
+  const buf = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  // In chunks: one spread of a few hundred thousand bytes overflows the stack.
+  const CHUNK = 8192
+  for (let i = 0; i < buf.length; i += CHUNK) {
+    binary += String.fromCharCode(...buf.subarray(i, i + CHUNK))
+  }
+  return btoa(binary)
+}

@@ -21813,3 +21813,45 @@ form[aria-busy="true"] input, form[aria-busy="true"] select { opacity: 0.6; curs
   gap: 12px;
   flex-wrap: wrap;
 }
+
+/* Why an upload did not work. It used to be an alert() that only fired on
+   a thrown exception, so the common failures - too big, out of AI calls for
+   the day - showed nothing at all. */
+.dojo-upload-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(239,68,68,0.12);
+  border: 1px solid rgba(239,68,68,0.35);
+  color: #fca5a5;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.dojo-upload-error-icon {
+  flex: 0 0 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(239,68,68,0.3);
+  color: #fff;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+.dojo-upload-error-retry {
+  margin-left: auto;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.2);
+  background: rgba(255,255,255,0.08);
+  color: #fff;
+  cursor: pointer;
+}
+.dojo-upload-error-retry:hover { background: rgba(255,255,255,0.16); }
+.theme-light .dojo-upload-error { color: #a32020; background: rgba(239,68,68,0.08); }
+.theme-light .dojo-upload-error-retry { color: #333; border-color: rgba(0,0,0,0.18); background: rgba(0,0,0,0.05); }
