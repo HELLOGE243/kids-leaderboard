@@ -570,26 +570,24 @@ function make(deps) {
     }
   }
 
-  /** One finished paper for one slot, or null with the reasons it failed. */
-  async function buildPaper(genre, band, index) {
-    const sourced = genre === 'news'
-      ? await newsPiece(band, index)
-      : await passageFromBooks(genre, band, index)
-    if (!sourced.paper) return { paper: null, why: sourced.tried }
-
-    const paper = sourced.paper
+  /**
+   * Six questions for a passage, wherever the passage came from.
+   *
+   * Split out of buildPaper so that a passage a teacher wrote or chose goes
+   * through exactly this code rather than a second copy of it. The question
+   * plan, the rotation, the structural check, the giveaway gate and the
+   * top-up round are the part of the quest that works, and the part most
+   * expensive to get subtly wrong twice.
+   *
+   * @param {object} paper needs `text`, `title` and `band`
+   * @returns {Promise<{questions: Array, why: string[]}>} the reasons are
+   *   worth keeping whether or not the paper survived: they are the only
+   *   record of what the gates refused.
+   */
+  async function questionsForPaper(paper) {
     const why = []
-
-    // Our own news text is written to a level and may miss; a book extract was
-    // already measured on the way out of questText.
-    const misfit = QL.passageFitsBand(paper.text, band)
-    if (misfit) return { paper: null, why: [`${genre}: ${misfit}`] }
-
-    const fit = await suitableForSchool(paper)
-    if (!fit.suitable) return { paper: null, why: [`${genre}: unsuitable - ${fit.why}`] }
-
     const written = await writeQuestions(paper)
-    if (!written.length) return { paper: null, why: [`${genre}: no questions came back`] }
+    if (!written.length) return { questions: [], why: ['no questions came back'] }
 
     const seen = new Set()
     const kept = []
@@ -728,7 +726,30 @@ function make(deps) {
       }
     }
 
-    paper.questions = kept
+    return { questions: kept, why }
+  }
+
+  /** One finished paper for one slot, or null with the reasons it failed. */
+  async function buildPaper(genre, band, index) {
+    const sourced = genre === 'news'
+      ? await newsPiece(band, index)
+      : await passageFromBooks(genre, band, index)
+    if (!sourced.paper) return { paper: null, why: sourced.tried }
+
+    const paper = sourced.paper
+
+    // Our own news text is written to a level and may miss; a book extract was
+    // already measured on the way out of questText.
+    const misfit = QL.passageFitsBand(paper.text, band)
+    if (misfit) return { paper: null, why: [`${genre}: ${misfit}`] }
+
+    const fit = await suitableForSchool(paper)
+    if (!fit.suitable) return { paper: null, why: [`${genre}: unsuitable - ${fit.why}`] }
+
+    const { questions, why } = await questionsForPaper(paper)
+    if (!questions.length) return { paper: null, why: [`${genre}: ${why[0] || 'no questions came back'}`] }
+
+    paper.questions = questions
     const faults = QL.paperStructurallyOk(paper)
     if (faults.length) return { paper: null, why: [...why, ...faults] }
 
@@ -736,6 +757,142 @@ function make(deps) {
     paper.sourceKey = QL.sourceKey(paper)
     if (index.keys.has(paper.sourceKey)) return { paper: null, why: [...why, 'already in the bank'] }
     return { paper, why }
+  }
+
+  /**
+   * The `lastSetOn` of a paper that has never been set.
+   *
+   * fromBank orders by `lastSetOn` ascending, and Firestore leaves a document
+   * out of an ordered query when the field is absent - so a banked paper has
+   * to carry one. A date-shaped string that sorts before every real day puts
+   * an unused paper at the front of the queue, which is where a passage a
+   * teacher has just written belongs.
+   */
+  const UNSET_DAY = '0000-00-00'
+
+  /**
+   * A paper from a passage a teacher wrote or chose.
+   *
+   * The reason this exists: sourcing is the half of the quest that fails.
+   * Fourteen nights produced only twenty-seven distinct papers, news/y9 not
+   * once, and the essay slot served Whitman and Thoreau to eleven-year-olds
+   * because a readability formula cannot tell that free verse is
+   * impenetrable. Question-writing is the half that works. So this hands the
+   * sourcing to a teacher and keeps every gate that earns its place.
+   *
+   * What is kept: the question plan, the rotation, the structural checks, the
+   * giveaway gate and the top-up round - the identical code the night runs,
+   * through questionsForPaper.
+   *
+   * What changes: the reading level is reported rather than enforced, because
+   * the teacher read the passage and the formula did not. The suitability
+   * check still runs, and its opinion is returned rather than obeyed - it
+   * exists to catch what a generator dragged in off the web, and refusing a
+   * teacher's deliberate choice on a model's say-so would be the tail wagging
+   * the dog. The provenance rules in paperStructurallyOk are untouched: a
+   * passage must say where it came from and under what licence, which for a
+   * teacher means either they wrote it or they can link to it.
+   *
+   * @param {object} input genre, band, title, text, attribution, licence,
+   *   sourceUrl
+   * @returns {Promise<{paper: object|null, why: string[], advisory: string[]}>}
+   */
+  async function paperFromPassage(input) {
+    const text = String(input.text || '').trim()
+    const paper = {
+      genre: String(input.genre || ''),
+      band: String(input.band || ''),
+      title: String(input.title || '').trim(),
+      text,
+      attribution: String(input.attribution || '').trim(),
+      licence: String(input.licence || ''),
+      sourceUrl: String(input.sourceUrl || '').trim() || null,
+      readability: { fk: QL.fkGrade(text), words: QL.wordCount(text) },
+      wordCount: QL.wordCount(text),
+      minutes: QL.readingMinutes(text),
+      source: 'teacher',
+      writtenBy: String(input.writtenBy || '').trim() || null,
+    }
+
+    // Said before any model is paid, so a passage that could never be banked
+    // does not cost a round of questions first.
+    const upfront = QL.passageStructurallyOk(paper, { bandIsAdvisory: true })
+    if (upfront.length) return { paper: null, why: upfront, advisory: [] }
+
+    const advisory = []
+    const misfit = QL.passageFitsBand(text, paper.band)
+    // Not a refusal. Worth saying out loud all the same: a teacher who picked
+    // the wrong band by accident should find out before the class does.
+    if (misfit) advisory.push(`reading level: ${misfit}`)
+
+    const fit = await suitableForSchool(paper)
+    if (!fit.suitable) advisory.push(`the suitability check objected: ${fit.why}`)
+
+    const { questions, why } = await questionsForPaper(paper)
+    if (!questions.length) return { paper: null, why, advisory }
+
+    paper.questions = questions
+    const faults = QL.paperStructurallyOk(paper, { bandIsAdvisory: true })
+    if (faults.length) return { paper: null, why: [...why, ...faults], advisory }
+
+    paper.id = `tq-${Math.random().toString(36).slice(2, 10)}`
+    paper.sourceKey = QL.sourceKey(paper)
+    return { paper, why, advisory }
+  }
+
+  /**
+   * Banks a teacher's paper and publishes the quiz set a student sits.
+   *
+   * Banked rather than set for a day. A paper in the bank is picked up by the
+   * night ahead of anything it would generate (see runNight), so a teacher
+   * adds passages when they have time and the night spends them - which is
+   * the arrangement that does not depend on anybody being at a desk at 2am.
+   */
+  async function bankPaper(paper) {
+    // Published straight away, and before the paper is set for any day,
+    // because the quiz editor is how a teacher reviews what came back. There
+    // is no second editor written for the purpose, and a review step that
+    // waited for the paper to go live would be a review of a paper students
+    // were already sitting.
+    const quizSetId = await publishQuizSet(paper, '')
+    await db.collection(QUEST_BANK).doc(paper.id).set({
+      ...paper,
+      // Recorded rather than derived by whoever reads this document. The id
+      // is deterministic, but a screen that rebuilt it from the prefix would
+      // be a second place that has to change if the prefix ever does.
+      quizSetId,
+      createdAt: Date.now(),
+      lastSetOn: UNSET_DAY,
+      timesSet: 0,
+    })
+    return { id: paper.id, quizSetId }
+  }
+
+  /**
+   * An unused teacher paper for a slot, if the bank holds one.
+   *
+   * Served by the same index fromBank uses - genre, band, lastSetOn ascending
+   * - because an unused paper carries UNSET_DAY and therefore sorts first.
+   * Filtering in memory rather than with two more equality clauses keeps this
+   * off a new composite index, which is a thing a nightly job cannot be left
+   * waiting on.
+   */
+  async function freshTeacherPaper(genre, band, exclude) {
+    const snap = await db.collection(QUEST_BANK)
+      .where('genre', '==', genre)
+      .where('band', '==', band)
+      .orderBy('lastSetOn', 'asc')
+      .limit(20)
+      .get()
+    for (const docSnap of snap.docs) {
+      const paper = docSnap.data()
+      if (!paper || !paper.id || paper.pulled) continue
+      if (exclude.has(paper.id)) continue
+      if (paper.source !== 'teacher') continue
+      if (Number(paper.timesSet) > 0) continue
+      return paper
+    }
+    return null
   }
 
   /**
@@ -830,9 +987,36 @@ function make(deps) {
 
     const report = { day: dayKey, made: [], reused: [], missed: [], bankBefore: index.count }
 
+    // A teacher's passage is used before anything the night would write.
+    //
+    // The bank used to be a fallback only, which was right when everything in
+    // it came from the same generator. It is wrong now: a passage a teacher
+    // chose is better material than one scraped from Gutenberg and passed by
+    // a syllable count, so if the night generated first the teacher's work
+    // would sit unused for as long as the generator kept succeeding.
+    //
+    // Claimed before the slots run, and in order, because two slots of the
+    // same genre and band would otherwise race to the same document.
+    const claimed = new Set()
+    const fromTeacher = new Map()
+    for (const slot of slots) {
+      try {
+        const got = await freshTeacherPaper(slot.genre, slot.band, claimed)
+        if (got) {
+          fromTeacher.set(`${slot.genre}/${slot.band}`, got)
+          claimed.add(got.id)
+        }
+      } catch (e) {
+        // The night must run whether or not this query does.
+        console.warn(`quest: could not look for a teacher paper for ${slot.genre}/${slot.band}:`, e.message || e)
+      }
+    }
+
     // Six slots at once: each is several model calls and a book download, and
     // the function has nine minutes.
     const built = await Promise.all(slots.map(async (slot) => {
+      const mine = fromTeacher.get(`${slot.genre}/${slot.band}`)
+      if (mine) return { slot, paper: mine, why: [], teacher: true }
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
           const got = await buildPaper(slot.genre, slot.band, index)
@@ -855,6 +1039,30 @@ function make(deps) {
 
     for (const out of built) {
       const label = `${out.slot.genre}/${out.slot.band}`
+
+      // A teacher's paper is already in the bank, so it is marked as set
+      // rather than written again. A full overwrite here would reset the
+      // createdAt and the timesSet the bank keeps, and the sourceKey check
+      // below would reject it for being in the bank - which it is, on
+      // purpose.
+      if (out.teacher) {
+        const paper = out.paper
+        await db.collection(QUEST_BANK).doc(paper.id).set(
+          { lastSetOn: dayKey, timesSet: (Number(paper.timesSet) || 0) + 1 },
+          { merge: true },
+        )
+        papers.push(paper)
+        usedIds.add(paper.id)
+        report.made.push({
+          slot: label,
+          title: paper.title,
+          fk: paper.readability?.fk ?? null,
+          dropped: [],
+          teacher: true,
+        })
+        continue
+      }
+
       if (out.paper) {
         const paper = out.paper
         // The six slots run at once, so two of them can arrive at the same
@@ -936,6 +1144,25 @@ function make(deps) {
    * browser at all, which is the point of it being here.
    */
   async function pullPaper(dayKey, paperId) {
+    // No day means a paper sitting in the bank that has never been set - a
+    // passage a teacher has just added and thought better of. There is no day
+    // document to take it out of, so marking it is the whole job. "Pulled"
+    // means the same thing either way: never set again.
+    if (!dayKey) {
+      const ref = db.collection(QUEST_BANK).doc(String(paperId))
+      const snap = await ref.get()
+      if (!snap.exists) return { pulled: false, why: 'there is no such paper in the bank' }
+      const paper = snap.data() || {}
+      if (Number(paper.timesSet) > 0) {
+        return {
+          pulled: false,
+          why: 'that paper has already been set for a day, so pull it from that day instead',
+        }
+      }
+      await ref.set({ pulled: true, pulledOn: '', pulledAt: Date.now() }, { merge: true })
+      return { pulled: true, slot: `${paper.genre}/${paper.band}`, replacedWith: null, papersLeft: 0 }
+    }
+
     const ref = db.collection(DAILY_QUEST).doc(String(dayKey))
     const snap = await ref.get()
     if (!snap.exists) return { pulled: false, why: 'no quest is set for that day' }
@@ -985,6 +1212,11 @@ function make(deps) {
     firstJson,
     modelReachable,
     buildPaper,
+    questionsForPaper,
+    paperFromPassage,
+    bankPaper,
+    freshTeacherPaper,
+    UNSET_DAY,
     readIndex,
     candidateWorks,
     passageFromBooks,

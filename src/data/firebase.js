@@ -610,7 +610,9 @@ export async function pullQuestPaper(dayKey, paperId) {
     const res = await authedFetch(`${FUNCTIONS_BASE}/questPull`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ day: String(dayKey), paperId: String(paperId) }),
+      // No day means a paper in the bank that has never been set. Pulled
+      // means the same either way: never set again.
+      body: JSON.stringify({ day: dayKey ? String(dayKey) : '', paperId: String(paperId) }),
     })
     const body = await res.json().catch(() => ({}))
     if (!res.ok) return { pulled: false, why: body.error || `the server said ${res.status}` }
@@ -640,6 +642,89 @@ export async function runQuestNight(dayKey) {
     return body
   } catch (e) {
     return { error: String(e.message || e) }
+  }
+}
+
+const QUEST_BANK_COLLECTION = 'readingQuests'
+
+/**
+ * A passage a teacher wrote or chose, sent off to become a paper.
+ *
+ * Through a function, because the rules forbid a browser writing the bank at
+ * all, and because the question plan and the giveaway gate live in questJob.js
+ * with tests around them. It is slow - a round of questions and three gate
+ * trials each - so the caller should expect half a minute or so.
+ *
+ * `licence` is the field that makes a teacher say where the passage came from.
+ * 'original' means they wrote or adapted it themselves and needs no link;
+ * anything else needs one. There is no option for "an article I copied",
+ * which is the point: the news slot writes its own reports for the same
+ * reason.
+ *
+ * @returns {Promise<object>} `{banked: true, id, quizSetId, ...}`, or
+ *   `{banked: false, why: string[]}`, or `{error}`.
+ */
+export async function addQuestPassage(passage) {
+  try {
+    const { authedFetch, FUNCTIONS_BASE } = await import('./auth.js')
+    const res = await authedFetch(`${FUNCTIONS_BASE}/questAddPassage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(passage || {}),
+    })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) return { banked: false, error: body.error || `the server said ${res.status}` }
+    return body
+  } catch (e) {
+    console.warn('addQuestPassage failed:', e)
+    return { banked: false, error: String(e.message || e) }
+  }
+}
+
+/**
+ * The teacher-written passages in the bank, newest first.
+ *
+ * Read straight from Firestore rather than through a function: the rules
+ * already allow an admin to read the bank, and only a write needs the
+ * function. Students may never read it - the answers are in here.
+ *
+ * Ordered in memory. The collection holds a few hundred documents at most and
+ * an orderBy on createdAt would want its own index for the sake of a list
+ * nobody pages through.
+ */
+export async function loadTeacherQuestBank() {
+  try {
+    const { query, where } = await import('firebase/firestore')
+    const snap = await getDocs(query(
+      collection(db, QUEST_BANK_COLLECTION),
+      where('source', '==', 'teacher'),
+    ))
+    return snap.docs
+      .map((d) => d.data() || {})
+      .filter((p) => p.id)
+      .map((p) => ({
+        id: p.id,
+        quizSetId: p.quizSetId || '',
+        title: p.title || '',
+        genre: p.genre || '',
+        band: p.band || '',
+        attribution: p.attribution || '',
+        licence: p.licence || '',
+        sourceUrl: p.sourceUrl || '',
+        writtenBy: p.writtenBy || '',
+        wordCount: Number(p.wordCount) || 0,
+        minutes: Number(p.minutes) || 1,
+        readability: p.readability || null,
+        questionCount: Array.isArray(p.questions) ? p.questions.length : 0,
+        createdAt: Number(p.createdAt) || 0,
+        timesSet: Number(p.timesSet) || 0,
+        lastSetOn: p.lastSetOn || '',
+        pulled: p.pulled === true,
+      }))
+      .sort((a, b) => b.createdAt - a.createdAt)
+  } catch (e) {
+    console.warn('Firestore: failed to read the teacher passage bank:', e)
+    return []
   }
 }
 

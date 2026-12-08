@@ -214,10 +214,22 @@ function questionStructurallyOk(q, seenStems) {
  * Returns a list of reasons, empty when it is fit. A list rather than the
  * first fault, because a paper is regenerated wholesale and it is worth
  * knowing everything wrong with the attempt.
+ *
+ * @param {object} paper
+ * @param {{bandIsAdvisory?: boolean}} [opts] with bandIsAdvisory the reading
+ *   level is measured and reported but never refused.
+ *
+ *   That option exists for passages a teacher chose. Flesch-Kincaid counts
+ *   syllables and sentence length and nothing else, which is why it passed
+ *   Whitman's free verse and Thoreau as Year 6 "essays": it cannot see that
+ *   a text is incomprehensible to a child, only that its sentences are
+ *   short. A generator has nothing better to go on, so for a generated
+ *   passage the formula is the gate. A teacher who has read the passage is
+ *   strictly better evidence than the formula, so for theirs it is a note.
  */
-function paperStructurallyOk(paper) {
-  const faults = []
+function passageStructurallyOk(paper, opts) {
   if (!paper || typeof paper !== 'object') return ['not an object']
+  const faults = []
   if (!GENRES.includes(paper.genre)) faults.push(`unknown genre ${paper.genre}`)
   if (!BANDS[paper.band]) faults.push(`unknown band ${paper.band}`)
   if (typeof paper.title !== 'string' || !paper.title.trim()) faults.push('no title')
@@ -233,10 +245,19 @@ function paperStructurallyOk(paper) {
     faults.push('copied text with no source link')
   }
 
-  if (BANDS[paper.band] && typeof paper.text === 'string') {
+  if (!(opts && opts.bandIsAdvisory) && BANDS[paper.band] && typeof paper.text === 'string') {
     const misfit = passageFitsBand(paper.text, paper.band)
     if (misfit) faults.push(misfit)
   }
+  return faults
+}
+
+function paperStructurallyOk(paper, opts) {
+  if (!paper || typeof paper !== 'object') return ['not an object']
+  // The passage and its provenance, which are judged the same whether the
+  // questions came back or not - and are the only part worth checking before
+  // paying for a round of questions.
+  const faults = passageStructurallyOk(paper, opts)
 
   const qs = Array.isArray(paper.questions) ? paper.questions : []
   if (qs.length !== 6) faults.push(`${qs.length} questions, want 6`)
@@ -311,6 +332,7 @@ module.exports = {
   passageFitsBand,
   questionStem,
   questionStructurallyOk,
+  passageStructurallyOk,
   paperStructurallyOk,
   rotateAnswerTo,
   sourceKey,

@@ -267,6 +267,46 @@ ok('hard writing at a lower-school length is refused on grade alone',
   /reads at grade/.test(String(Q.passageFitsBand(HARD_BUT_SHORT, 'y6'))),
   String(Q.passageFitsBand(HARD_BUT_SHORT, 'y6')))
 
+// --- the level as a note rather than a gate -------------------------------
+//
+// For a generated passage the formula is the only evidence there is, so it is
+// the gate. For one a teacher chose it is the weaker evidence of the two: the
+// formula counts syllables and sentence length, which is how it passed
+// Whitman's free verse and Thoreau as Year 6 "essays". A teacher has read the
+// passage. So bandIsAdvisory measures and reports and does not refuse.
+ok('the level still refuses a generated passage by default',
+  Q.paperStructurallyOk({ ...goodPaper, band: 'y6', text: HARD_BUT_SHORT })
+    .some((f) => /reads at grade/.test(f)))
+eq('and is only a note when the passage is a teacher\'s',
+  Q.paperStructurallyOk({ ...goodPaper, band: 'y6', text: HARD_BUT_SHORT }, { bandIsAdvisory: true }), [])
+ok('which changes nothing else about what is refused',
+  Q.paperStructurallyOk({ ...goodPaper, attribution: '' }, { bandIsAdvisory: true })
+    .includes('no attribution'))
+ok('provenance least of all',
+  Q.paperStructurallyOk({ ...goodPaper, licence: 'public-domain', sourceUrl: '' }, { bandIsAdvisory: true })
+    .includes('copied text with no source link'))
+
+// --- the passage on its own, before any questions exist -------------------
+//
+// Split out so a teacher's passage can be refused for a missing credit line
+// before a round of questions is paid for.
+eq('a sound passage passes on its own', Q.passageStructurallyOk(goodPaper), [])
+eq('and needs no questions to do so',
+  Q.passageStructurallyOk({ ...goodPaper, questions: undefined }), [])
+ok('a passage with no title is refused',
+  Q.passageStructurallyOk({ ...goodPaper, title: '  ' }).includes('no title'))
+ok('one with no text is refused',
+  Q.passageStructurallyOk({ ...goodPaper, text: '' }).includes('no passage'))
+ok('the provenance rules apply here too',
+  Q.passageStructurallyOk({ ...goodPaper, licence: 'nope' }).some((f) => /unknown licence/.test(f)))
+eq('nothing at all is not an object', Q.passageStructurallyOk(null), ['not an object'])
+// The questions are judged by paperStructurallyOk and not here, which is the
+// whole reason the two are separate.
+eq('a passage check says nothing about questions',
+  Q.passageStructurallyOk({ ...goodPaper, questions: [] }), [])
+ok('while the paper check does',
+  Q.paperStructurallyOk({ ...goodPaper, questions: [] }).some((f) => /questions, want 6/.test(f)))
+
 // --- answer position ----------------------------------------------------
 
 const base = { options: ['a', 'b', 'c', 'd'], correct: 0 }

@@ -20460,6 +20460,51 @@ form[aria-busy="true"] input, form[aria-busy="true"] select { opacity: 0.6; curs
 .qa-misses ul ul { padding-left: 14px; opacity: 0.85; }
 .qa-misses summary { cursor: pointer; font-weight: 700; }
 
+/* --- A teacher's own reading passages --------------------------------------
+   Shares .qa-* with the quest panel above it, because it is the same panel
+   seen from the other end: that one is the day as it was set, this one is
+   what the day will be set from. Only the form is new. */
+.qp-form {
+  padding: 12px; border-radius: 10px; margin-bottom: 14px;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+.qp-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
+.qp-wide { flex: 1 1 220px; margin-bottom: 10px; }
+.qp-wide .input { width: 100%; box-sizing: border-box; }
+.qp-text { display: flex; }
+.qp-textarea {
+  width: 100%; box-sizing: border-box; resize: vertical; line-height: 1.6;
+  font-family: inherit; font-size: 0.82rem; min-height: 180px;
+}
+.qp-guide { margin: 0; font-size: 0.72rem; color: var(--text-dim); flex: 1 1 200px; }
+.qp-guide-block { margin: -4px 0 10px; }
+.qp-actions {
+  display: flex; gap: 12px; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; margin-top: 4px;
+}
+.qp-count { font-size: 0.74rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
+/* What came back. Green when it was banked, red when nothing was saved -
+   and the distinction matters more than it looks, because a refusal here
+   means a teacher's passage is still sitting in the box unsaved. */
+.qp-result {
+  margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; font-size: 0.78rem;
+  border: 1px solid transparent;
+}
+.qp-result p { margin: 0 0 6px; }
+.qp-result p:last-child { margin-bottom: 0; }
+.qp-result ul { margin: 6px 0 0; padding-left: 18px; }
+.qp-result.is-ok { background: rgba(95, 191, 106, 0.1); border-color: rgba(95, 191, 106, 0.35); }
+.qp-result.is-bad { background: rgba(255, 23, 68, 0.07); border-color: rgba(255, 23, 68, 0.35); }
+/* Advice, not a verdict: it shows on a banked passage too. */
+.qp-advisory { color: var(--text-dim); }
+
+.qp-bank { margin-top: 6px; }
+.qp-bank-head { margin: 0; flex: 1; }
+.qp-attrib { font-size: 0.7rem; color: var(--text-dim); }
+.qp-waiting { font-size: 0.72rem; font-weight: 700; color: #e5a33d; }
+
 /* ============================================================
    The Revision Hall: four strips and three suits of card
    ============================================================

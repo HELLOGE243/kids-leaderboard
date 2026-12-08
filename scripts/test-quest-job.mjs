@@ -703,6 +703,238 @@ const run = async (behaviour) => {
   ok('essays are available too', job.candidateWorks('essay', 'y9', { chaptersByWork: {}, keys: new Set() }).length > 3)
 }
 
+// --- passages a teacher wrote or chose ------------------------------------
+
+// The half of the quest a teacher is better at. Sourcing is where every
+// production problem lives: twenty-seven distinct papers in a fortnight, no
+// Year 9 news piece at all, and Whitman set for eleven-year-olds because a
+// readability formula counts syllables. Question-writing is the half that
+// works, so these go through the identical code and only the sourcing changes.
+
+/** A passage that measures in the lower band, with its provenance in order. */
+const TEACHER_PASSAGE = {
+  genre: 'news',
+  band: 'y6',
+  title: 'The lamp on the point',
+  // Five paragraphs of the blend measures about 575 words at grade 7, which
+  // sits inside the lower band - so the band assertions below say something.
+  text: Array.from({ length: 5 }, () => BLEND.join(' ')).join('\n\n'),
+  attribution: 'Written for Avant Academy by Mr Lee.',
+  licence: 'original',
+  sourceUrl: '',
+}
+
+{
+  const db = fakeDb()
+  const claude = fakeClaude()
+  const job = questJob.make({ db, callClaude: claude.call })
+
+  const out = await job.paperFromPassage(TEACHER_PASSAGE)
+  ok('a teacher passage becomes a paper', !!out.paper, JSON.stringify(out.why))
+  eq('with six questions', out.paper?.questions.length, 6)
+  eq('marked as a teacher\'s rather than the generator\'s', out.paper?.source, 'teacher')
+  ok('the reading level is measured', typeof out.paper?.readability.fk === 'number')
+  ok('and nothing is objected to', out.advisory.length === 0, JSON.stringify(out.advisory))
+  ok('the questions went past the giveaway gate like any other',
+    // The log keeps the first sixty characters of a prompt, which for the
+    // gate is its opening line rather than the instruction further down.
+    claude.log.some((c) => /A reading comprehension question, without the passage/.test(c.prompt)))
+  ok('nothing was banked by building it alone',
+    [...db.store.keys()].filter((k) => k.startsWith('readingQuests/')).length === 0)
+}
+
+// Provenance is refused outright, and refused BEFORE a model is paid. A
+// passage the school cannot say the source of is one it cannot defend having
+// copied, so this is the one rule a teacher does not get to wave through.
+{
+  const cases = [
+    ['no attribution', { attribution: '' }, /no attribution/],
+    ['an unknown licence', { licence: 'whatever' }, /unknown licence/],
+    ['copied text with no link', { licence: 'public-domain', sourceUrl: '' }, /no source link/],
+    ['no title', { title: '  ' }, /no title/],
+    ['no passage', { text: '' }, /no passage/],
+    ['an unknown band', { band: 'y12' }, /unknown band/],
+  ]
+  for (const [name, change, expect] of cases) {
+    const claude = fakeClaude()
+    const job = questJob.make({ db: fakeDb(), callClaude: claude.call })
+    const out = await job.paperFromPassage({ ...TEACHER_PASSAGE, ...change })
+    ok(`a passage with ${name} is refused`, !out.paper)
+    ok(`and says so: ${name}`, out.why.some((w) => expect.test(w)), JSON.stringify(out.why))
+    eq(`${name} costs nothing - no model was called`, claude.log.length, 0)
+  }
+}
+
+// The Whitman case, which is the reason this screen exists. A passage whose
+// measured level does not fit the band is banked anyway, with a note. A
+// teacher who has read the passage is better evidence than a syllable count.
+{
+  const job = questJob.make({ db: fakeDb(), callClaude: fakeClaude().call })
+  const out = await job.paperFromPassage({ ...TEACHER_PASSAGE, band: 'y9' })
+  ok('a passage that misses its band is still banked', !!out.paper, JSON.stringify(out.why))
+  ok('with the level reported rather than enforced',
+    out.advisory.some((a) => /reading level/.test(a)), JSON.stringify(out.advisory))
+}
+
+// Likewise the suitability check: its opinion is returned, not obeyed. It is
+// there to catch what a generator dragged in off the web, and overruling a
+// teacher's deliberate choice on a model's say-so is the tail wagging the dog.
+{
+  const job = questJob.make({ db: fakeDb(), callClaude: fakeClaude({ unsuitable: true }).call })
+  const out = await job.paperFromPassage(TEACHER_PASSAGE)
+  ok('a suitability objection does not refuse a teacher\'s passage', !!out.paper)
+  ok('but it is said out loud',
+    out.advisory.some((a) => /suitability check objected/.test(a)), JSON.stringify(out.advisory))
+}
+
+{
+  const job = questJob.make({ db: fakeDb(), callClaude: fakeClaude({ badQuestionJson: true }).call })
+  const out = await job.paperFromPassage(TEACHER_PASSAGE)
+  ok('a passage whose questions would not come back is not banked', !out.paper)
+  ok('and the reason is kept', out.why.length > 0, JSON.stringify(out.why))
+}
+
+// --- banking one ----------------------------------------------------------
+
+{
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude().call })
+  const out = await job.paperFromPassage(TEACHER_PASSAGE)
+  const banked = await job.bankPaper(out.paper)
+
+  const doc = db.store.get(`readingQuests/${out.paper.id}`)
+  ok('the paper is in the bank', !!doc)
+  eq('it has never been set', doc.timesSet, 0)
+  eq('and carries a day that sorts before every real one, so an ordered query finds it',
+    doc.lastSetOn, job.UNSET_DAY)
+  ok('which is earlier than any date the night would write', doc.lastSetOn < '2000-01-01')
+  eq('it names its own quiz set rather than leaving a screen to rebuild the id',
+    doc.quizSetId, banked.quizSetId)
+
+  // Published before it is set for any day, because the quiz editor is how a
+  // teacher reviews what came back - there is no second editor for this.
+  const set = db.store.get(`quizSets/${banked.quizSetId}`)
+  ok('the quiz set exists already', !!set)
+  eq('with the six questions', set.questions.length, 6)
+  eq('and no day yet', set.questDay, '')
+}
+
+// --- a night spends what the bank holds -----------------------------------
+
+{
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude().call })
+  const made = await job.paperFromPassage(TEACHER_PASSAGE)
+  await job.bankPaper(made.paper)
+
+  const before = db.store.get(`readingQuests/${made.paper.id}`)
+  const report = await job.runNight('2026-11-10')
+
+  eq('the night still sets six', report.set, 6)
+  const mine = report.made.find((m) => m.teacher)
+  ok('and one of them is the teacher\'s', !!mine, JSON.stringify(report.made.map((m) => m.slot)))
+  eq('in the slot it was written for', mine?.slot, 'news/y6')
+  eq('named as theirs', mine?.title, TEACHER_PASSAGE.title)
+
+  const after = db.store.get(`readingQuests/${made.paper.id}`)
+  eq('the paper is marked as set once', after.timesSet, 1)
+  eq('on the day it was set', after.lastSetOn, '2026-11-10')
+  // A full overwrite here would have reset these, and the sourceKey check in
+  // the generated path would have rejected it for being in the bank - which
+  // it is, deliberately.
+  eq('its questions are untouched', after.questions.length, before.questions.length)
+  eq('and when it was added is kept', after.createdAt, before.createdAt)
+  eq('it is still marked as a teacher\'s', after.source, 'teacher')
+
+  const daily = db.store.get('dailyQuest/2026-11-10')
+  ok('it is on the day', daily.papers.some((p) => p.id === made.paper.id))
+  eq('and only five were generated', report.made.filter((m) => !m.teacher).length, 5)
+}
+
+// Used once, never again by itself. The bank's ordinary reuse can still pick
+// it up later, which is the point of banking rather than setting.
+{
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude().call })
+  const made = await job.paperFromPassage(TEACHER_PASSAGE)
+  await job.bankPaper(made.paper)
+  await job.runNight('2026-11-10')
+  const second = await job.runNight('2026-11-11')
+  ok('a teacher paper already set is not taken again as fresh',
+    !second.made.some((m) => m.teacher))
+}
+
+{
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude().call })
+  const made = await job.paperFromPassage(TEACHER_PASSAGE)
+  await job.bankPaper(made.paper)
+  await db.collection('readingQuests').doc(made.paper.id).set({ pulled: true }, { merge: true })
+  const report = await job.runNight('2026-11-10')
+  ok('a passage the teacher removed is never set', !report.made.some((m) => m.teacher))
+}
+
+// Two passages for the same slot: one tonight, one tomorrow. Claimed in turn
+// rather than at once, because six slots running together would otherwise
+// race to the same document.
+{
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude().call })
+  for (const title of ['First passage', 'Second passage']) {
+    const made = await job.paperFromPassage({ ...TEACHER_PASSAGE, title })
+    await job.bankPaper(made.paper)
+  }
+  const first = await job.runNight('2026-11-10')
+  eq('only one teacher paper fills one slot', first.made.filter((m) => m.teacher).length, 1)
+  const second = await job.runNight('2026-11-11')
+  eq('the other is set the next night', second.made.filter((m) => m.teacher).length, 1)
+  ok('and it is the other one',
+    first.made.find((m) => m.teacher).title !== second.made.find((m) => m.teacher).title)
+}
+
+{
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude().call })
+  const a = await job.paperFromPassage({ ...TEACHER_PASSAGE, title: 'For Year 6' })
+  const b = await job.paperFromPassage({ ...TEACHER_PASSAGE, band: 'y9', title: 'For Year 9' })
+  await job.bankPaper(a.paper)
+  await job.bankPaper(b.paper)
+  const report = await job.runNight('2026-11-10')
+  eq('a passage is only ever used at the level it was written for',
+    report.made.filter((m) => m.teacher).map((m) => m.slot).sort(), ['news/y6', 'news/y9'])
+}
+
+// --- removing one from the bank -------------------------------------------
+
+{
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude().call })
+  const made = await job.paperFromPassage(TEACHER_PASSAGE)
+  await job.bankPaper(made.paper)
+
+  // No day: a passage sitting in the bank that was never set. There is no day
+  // document to take it out of, so marking it is the whole job.
+  const out = await job.pullPaper('', made.paper.id)
+  ok('a banked passage can be taken out with no day', out.pulled, JSON.stringify(out))
+  eq('and it is marked rather than deleted', db.store.get(`readingQuests/${made.paper.id}`).pulled, true)
+
+  const gone = await job.pullPaper('', 'tq-nothing')
+  ok('a paper that is not there is refused', !gone.pulled)
+  ok('and says why', /no such paper/.test(gone.why), gone.why)
+}
+
+{
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude().call })
+  const made = await job.paperFromPassage(TEACHER_PASSAGE)
+  await job.bankPaper(made.paper)
+  await job.runNight('2026-11-10')
+  const out = await job.pullPaper('', made.paper.id)
+  ok('a passage already set is not removed this way', !out.pulled)
+  ok('because pulling it from its day is what refills the slot',
+    /pull it from that day/.test(out.why), out.why)
+}
+
 console.log(`\n${pass} pass, ${fails.length} fail`)
 if (fails.length) {
   console.log(fails.map((f) => `  - ${f}`).join('\n'))

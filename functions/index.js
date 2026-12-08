@@ -3691,13 +3691,77 @@ exports.questPull = functions
       if (!caller || caller.admin !== true) return res.status(403).json({ error: 'Admin sign-in required' })
       const day = String((req.body && req.body.day) || '')
       const paperId = String((req.body && req.body.paperId) || '')
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !paperId) {
-        return res.status(400).json({ error: 'A day and a paper id are needed' })
+      // An empty day is allowed, and means a banked paper that was never set.
+      if (!paperId || (day && !/^\d{4}-\d{2}-\d{2}$/.test(day))) {
+        return res.status(400).json({ error: 'A paper id is needed, and a day if it is set for one' })
       }
       try {
         return res.json(await questJob.pullPaper(day, paperId))
       } catch (e) {
         console.error('questPull failed:', e)
+        return res.status(500).json({ error: String(e.message || e) })
+      }
+    })
+  })
+
+// A passage a teacher wrote or chose, turned into a paper and banked.
+//
+// Here rather than in the browser for two reasons. The rules forbid writing
+// readingQuests from a browser at all, which is the same reason questPull
+// exists. And the question plan, the rotation and the giveaway gate are in
+// questJob.js with tests around them - a second copy of that in a React
+// component would be the copy that drifts.
+//
+// The night spends what this banks: a teacher's paper is used ahead of
+// anything the generator would write, so adding passages when there is time
+// is all that is asked of anybody.
+exports.questAddPassage = functions
+  .region('australia-southeast1')
+  .runWith({ timeoutSeconds: 300, memory: '512MB' })
+  .https.onRequest((req, res) => {
+    cors(req, res, async () => {
+      if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+      const caller = await verifyCaller(req)
+      if (!caller || caller.admin !== true) return res.status(403).json({ error: 'Admin sign-in required' })
+
+      const body = req.body || {}
+      // Checked here as well as in paperFromPassage, because a passage of a
+      // megabyte would otherwise be paid for before it was refused.
+      const text = String(body.text || '')
+      if (text.length > 80000) {
+        return res.status(400).json({ error: 'That passage is far longer than a reading task; 80,000 characters is the limit.' })
+      }
+
+      try {
+        const out = await questJob.paperFromPassage({
+          genre: body.genre,
+          band: body.band,
+          title: body.title,
+          text,
+          attribution: body.attribution,
+          licence: body.licence,
+          sourceUrl: body.sourceUrl,
+          writtenBy: caller.name || null,
+        })
+        if (!out.paper) {
+          return res.json({ banked: false, why: out.why, advisory: out.advisory })
+        }
+        const banked = await questJob.bankPaper(out.paper)
+        console.info(`questAddPassage: banked ${banked.id} (${out.paper.genre}/${out.paper.band}) `
+          + `"${out.paper.title}" by ${caller.name || 'a teacher'}`)
+        return res.json({
+          banked: true,
+          id: banked.id,
+          quizSetId: banked.quizSetId,
+          title: out.paper.title,
+          questions: out.paper.questions.length,
+          readability: out.paper.readability,
+          minutes: out.paper.minutes,
+          why: out.why,
+          advisory: out.advisory,
+        })
+      } catch (e) {
+        console.error('questAddPassage failed:', e)
         return res.status(500).json({ error: String(e.message || e) })
       }
     })

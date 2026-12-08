@@ -18,6 +18,7 @@ import AdminTeacherPanel from '../components/AdminTeacherPanel.jsx'
 import QuestionInbox from '../components/QuestionInbox.jsx'
 import LibraryAdmin from '../components/LibraryAdmin.jsx'
 import QuestAdmin from '../components/QuestAdmin.jsx'
+import QuestPassages from '../components/QuestPassages.jsx'
 import ReadingsAdmin from '../components/ReadingsAdmin.jsx'
 import { adminAction } from '../data/auth.js'
 import SubmissionArchive from '../components/SubmissionArchive.jsx'
@@ -1023,6 +1024,25 @@ function TeacherDashboard({ teacher, isAdmin, onLogout }) {
                 never set again.
               </p>
               <QuestAdmin
+                onChanged={forceRefresh}
+                onEditQuiz={(quizSetId) => { setEditQuizId(quizSetId); setShowQuizBuilder(true) }}
+              />
+            </details>
+            )}
+
+            {isAdmin && (
+            <details className="td2-card" style={{ marginTop: 16 }}>
+              <summary className="td2-h2">Reading passages &middot; your own material</summary>
+              <p className="td2-muted td2-small" style={{ margin: '8px 0 12px' }}>
+                A passage you write or choose, with six comprehension questions written for it. The
+                questions go through the same checks as the overnight ones &mdash; every one is tested
+                to be unanswerable without the passage &mdash; but <strong>you</strong> choose the
+                reading, which is the half the overnight job is worst at: it has handed Year 6
+                Whitman and Thoreau because a readability formula counts syllables and cannot tell
+                that free verse is impenetrable to a child. Anything you add here is set before
+                anything the night would write.
+              </p>
+              <QuestPassages
                 onChanged={forceRefresh}
                 onEditQuiz={(quizSetId) => { setEditQuizId(quizSetId); setShowQuizBuilder(true) }}
               />
