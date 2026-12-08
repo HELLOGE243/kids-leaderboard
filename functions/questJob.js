@@ -473,13 +473,36 @@ function make(deps) {
   }
 
   /**
+   * How many times a question must be guessed right before it is binned.
+   *
+   * One trial was wrong, and wrong in a way that showed in production: the
+   * logs ran twenty-odd consecutive rejections a slot, almost all of them
+   * inference questions, against a design expectation of a fifth. The maths
+   * is the reason. Four options means a model that has not read the passage
+   * is right one time in four BY CHANCE, so a single trial discards a
+   * perfect question 25% of the time - and it bites hardest on exactly the
+   * questions worth keeping, because a good inference question is one whose
+   * intended answer is the most reasonable-sounding of the four.
+   *
+   * Three independent trials, all of which must land, take that false
+   * rejection rate from 25% to about 1.6%. A real giveaway - one the model
+   * knows the answer to - still fails all three.
+   */
+  const GIVEAWAY_TRIALS = 3
+
+  /**
    * Whether a question can be answered without the passage.
    *
    * The fatal flaw in a comprehension question is that it tests general
    * knowledge wearing a passage as a disguise. So each one is put to a model
-   * with the passage withheld: if it comes back right, the question was never
-   * about the reading. This is the trivia giveaway check pointed at a better
-   * target, and it is expected to reject a fifth of what is generated.
+   * with the passage withheld: if it comes back right every time, the
+   * question was never about the reading.
+   *
+   * The trials stop at the first wrong guess, because one wrong guess already
+   * settles it - the question is kept. That is also why three trials cost
+   * well under three calls: a sound question is expected to be guessed wrong
+   * on the first trial three times out of four, so the average is about 1.3
+   * calls, and only a genuine giveaway pays for all three.
    */
   async function answerableWithoutReading(q) {
     const prompt = [
@@ -492,14 +515,17 @@ function make(deps) {
       'Reply with one letter and nothing else.',
     ].join('\n')
     try {
-      const reply = await ask({
-        max_tokens: 512,
-        output_config: { effort: 'low' },
-        messages: [{ role: 'user', content: prompt }],
-      })
-      const letter = (/\b([ABCD])\b/.exec(String(reply).toUpperCase()) || [])[1]
-      if (!letter) return false
-      return 'ABCD'.indexOf(letter) === q.correct
+      for (let trial = 0; trial < GIVEAWAY_TRIALS; trial++) {
+        const reply = await ask({
+          max_tokens: 512,
+          output_config: { effort: 'low' },
+          messages: [{ role: 'user', content: prompt }],
+        })
+        const letter = (/\b([ABCD])\b/.exec(String(reply).toUpperCase()) || [])[1]
+        // No letter at all is not a correct guess, so the question survives.
+        if (!letter || 'ABCD'.indexOf(letter) !== q.correct) return false
+      }
+      return true
     } catch (e) {
       // A failed check must not become a free pass: better to keep the
       // question than to lose a night, but say so in the log.
@@ -966,6 +992,7 @@ function make(deps) {
     writeQuestions,
     answerableWithoutReading,
     suitableForSchool,
+    GIVEAWAY_TRIALS,
     QUEST_BANK,
     DAILY_QUEST,
     QUIZ_SETS,

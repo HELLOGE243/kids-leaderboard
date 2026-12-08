@@ -400,6 +400,70 @@ const run = async (behaviour) => {
     JSON.stringify(dropped.slice(0, 2)))
 }
 
+// --- the giveaway gate, on its own ---------------------------------------
+
+// Four options means a model that has not read the passage is right one time
+// in four by chance. A single trial therefore discarded a quarter of every
+// sound question written, which is what starved the slots in production. The
+// gate is tested here directly rather than through a night, because what
+// matters is how many times it asks and what it concludes - not the paper.
+{
+  const gate = (answers) => {
+    const asked = []
+    const job = questJob.make({
+      db: fakeDb(),
+      callClaude: async (body) => {
+        asked.push(String(body.messages[0].content).slice(0, 20))
+        const text = answers[Math.min(asked.length - 1, answers.length - 1)]
+        return { status: 200, body: JSON.stringify({ content: [{ type: 'text', text }] }) }
+      },
+    })
+    return { job, asked }
+  }
+  const Q = { question: 'What did the keeper carry?', options: ['Oil', 'Rope', 'Bread', 'Coal'], correct: 0 }
+
+  eq('three trials is the rule', questJob.make({ db: fakeDb(), callClaude: async () => {} }).GIVEAWAY_TRIALS, 3)
+
+  {
+    const { job, asked } = gate(['A', 'A', 'A'])
+    ok('a question guessed right three times running is a giveaway',
+      await job.answerableWithoutReading(Q))
+    eq('and it took all three trials to say so', asked.length, 3)
+  }
+  {
+    // The case the old gate got wrong: chance favoured the model once.
+    const { job, asked } = gate(['A', 'C'])
+    ok('a question guessed right once and then wrong is kept',
+      !(await job.answerableWithoutReading(Q)))
+    eq('and the trials stopped at the wrong guess', asked.length, 2)
+  }
+  {
+    const { job, asked } = gate(['A', 'A', 'B'])
+    ok('twice lucky is still not a giveaway', !(await job.answerableWithoutReading(Q)))
+    eq('the third trial settled it', asked.length, 3)
+  }
+  {
+    const { job, asked } = gate(['D'])
+    ok('a question guessed wrong first time is kept', !(await job.answerableWithoutReading(Q)))
+    eq('at the cost of one call, not three - which is why three trials are affordable',
+      asked.length, 1)
+  }
+  {
+    const { job, asked } = gate(['I could not say'])
+    ok('a reply with no letter in it keeps the question',
+      !(await job.answerableWithoutReading(Q)))
+    eq('and asks no further', asked.length, 1)
+  }
+  {
+    const job = questJob.make({
+      db: fakeDb(),
+      callClaude: async () => { throw new Error('credit balance is too low') },
+    })
+    ok('a gate that cannot run keeps the question rather than losing the night',
+      !(await job.answerableWithoutReading(Q)))
+  }
+}
+
 // --- a short first round is topped up rather than thrown away -----------
 
 // A passage that has been downloaded, measured and passed as suitable is too
