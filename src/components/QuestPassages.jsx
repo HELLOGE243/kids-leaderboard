@@ -5,18 +5,22 @@ const BAND_LABEL = { y6: 'Year 6', y9: 'Year 9' }
 const GENRE_LABEL = { news: 'News', essay: 'Essay', fiction: 'Fiction' }
 
 /**
- * The licences a passage may be banked under.
+ * Where a passage came from. Recorded on every paper and printed under the
+ * text a student reads.
  *
- * There is deliberately no option for "an article I copied from a news site".
- * A passage the school cannot say the provenance of is one it cannot defend
- * having copied, and the quest's own news slot writes its reports from scratch
- * for exactly that reason. A teacher who wants today's news in front of a
- * class writes it in their own words, which is better material anyway - the
- * generated reports are the ones stuffed with attributed figures nobody can
- * recall from one reading.
+ * 'copyright-study' covers in-copyright material copied for a class: a news
+ * article, a textbook page, a chapter. The school's decision, taken
+ * knowingly - the quest is read inside the app by enrolled students and is
+ * published nowhere. It is its own value rather than being waved through as
+ * "I wrote this", so that what the school holds is answerable from the data.
+ *
+ * The credit line is still asked for in every case, because it is one field
+ * and it is what a student sees. A link is asked for only where there is one
+ * to give: a textbook page has no URL.
  */
 const LICENCES = [
   { value: 'original', label: 'I wrote or rewrote this myself', needsUrl: false },
+  { value: 'copyright-study', label: 'Copied for study (stays inside the app)', needsUrl: false },
   { value: 'public-domain', label: 'Public domain', needsUrl: true },
   { value: 'cc-by', label: 'Creative Commons BY', needsUrl: true },
   { value: 'cc-by-sa', label: 'Creative Commons BY-SA', needsUrl: true },
@@ -205,15 +209,13 @@ function QuestPassages({ onChanged, onEditQuiz }) {
             value={form.attribution}
             placeholder={form.licence === 'original'
               ? 'Written for Avant Academy by …'
-              : 'Author, title, year'}
+              : 'Author, title, publication, year'}
             onChange={set('attribution')}
           />
         </label>
         <p className="qp-guide qp-guide-block">
-          Printed under the passage. Every piece says where it came from, which is
-          why there is no option here for an article copied from a news site &mdash; if
-          you want today's news in a class, write it in your own words and choose
-          &ldquo;I wrote this myself&rdquo;.
+          Printed under the passage, so the class can see where it came from. For
+          copied material name the author and the publication.
         </p>
 
         <label className="qa-field qp-wide qp-text">

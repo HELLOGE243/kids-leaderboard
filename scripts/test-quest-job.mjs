@@ -743,14 +743,32 @@ const TEACHER_PASSAGE = {
     [...db.store.keys()].filter((k) => k.startsWith('readingQuests/')).length === 0)
 }
 
-// Provenance is refused outright, and refused BEFORE a model is paid. A
-// passage the school cannot say the source of is one it cannot defend having
-// copied, so this is the one rule a teacher does not get to wave through.
+// The case this is mostly for: an article or a textbook page copied for a
+// class to study. Inside the app, for enrolled students, published nowhere.
+// No URL is demanded, because a textbook page has not got one.
+{
+  const job = questJob.make({ db: fakeDb(), callClaude: fakeClaude().call })
+  const out = await job.paperFromPassage({
+    ...TEACHER_PASSAGE,
+    licence: 'copyright-study',
+    attribution: 'Jane Smith, The Herald, 2026.',
+    sourceUrl: '',
+  })
+  ok('a passage copied for study becomes a paper', !!out.paper, JSON.stringify(out.why))
+  eq('and is recorded as copied rather than as the school\'s own',
+    out.paper?.licence, 'copyright-study')
+  eq('the credit line travels with it', out.paper?.attribution, 'Jane Smith, The Herald, 2026.')
+}
+
+// Said before a model is paid. A missing credit line is one field; retyping a
+// six-hundred-word passage because of it would not be.
 {
   const cases = [
     ['no attribution', { attribution: '' }, /no attribution/],
     ['an unknown licence', { licence: 'whatever' }, /unknown licence/],
-    ['copied text with no link', { licence: 'public-domain', sourceUrl: '' }, /no source link/],
+    ['a public-domain extract with no link', { licence: 'public-domain', sourceUrl: '' }, /no source link/],
+    ['a copied passage with no credit line',
+      { licence: 'copyright-study', sourceUrl: '', attribution: '' }, /no attribution/],
     ['no title', { title: '  ' }, /no title/],
     ['no passage', { text: '' }, /no passage/],
     ['an unknown band', { band: 'y12' }, /unknown band/],

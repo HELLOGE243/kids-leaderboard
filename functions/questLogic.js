@@ -105,6 +105,27 @@ const BANDS = {
 
 const GENRES = ['news', 'essay', 'fiction']
 
+/**
+ * What a passage may be set under.
+ *
+ * The generator can only ever produce two of these: it writes its own news
+ * ('original') and takes book extracts whose authors died before 1955
+ * ('public-domain'). The rest exist for passages a teacher brings.
+ *
+ * 'copyright-study' is in-copyright material - a news article, a textbook
+ * page, a chapter - copied for a class to study. The school's decision, taken
+ * knowingly: the quest is read inside the app by enrolled students and is not
+ * published anywhere, which is the use Australian fair dealing for research
+ * or study contemplates. It is recorded as its own value rather than waved
+ * through as 'original' so that what the school holds and why is answerable
+ * from the data, and so that a passage like this could be found again if the
+ * position ever needed revisiting.
+ */
+const LICENCES = ['public-domain', 'cc-by-nd', 'cc-by', 'cc-by-sa', 'original', 'copyright-study']
+
+/** Licences for which there may be no URL to give: ours, and a copied page. */
+const LICENCE_NEEDS_NO_URL = ['original', 'copyright-study']
+
 /** Which band a student reads, from their year group. */
 function bandFromYearGroup(yearGroup) {
   const year = Number(String(yearGroup == null ? '' : yearGroup).replace(/[^0-9]/g, '')) || 0
@@ -235,13 +256,17 @@ function passageStructurallyOk(paper, opts) {
   if (typeof paper.title !== 'string' || !paper.title.trim()) faults.push('no title')
   if (typeof paper.text !== 'string' || !paper.text.trim()) faults.push('no passage')
 
-  // Attribution is not decoration. A passage we cannot say the provenance of
-  // is a passage we cannot defend having copied, so it does not get set.
+  // Attribution is not decoration: every passage says where it came from,
+  // and the credit line is printed under the text a student reads.
   if (typeof paper.attribution !== 'string' || !paper.attribution.trim()) faults.push('no attribution')
-  if (!['public-domain', 'cc-by-nd', 'cc-by', 'cc-by-sa', 'original'].includes(paper.licence)) {
+  if (!LICENCES.includes(paper.licence)) {
     faults.push(`unknown licence ${paper.licence}`)
   }
-  if (paper.licence !== 'original' && !String(paper.sourceUrl || '').startsWith('http')) {
+  // A link is asked for where there is one to give. 'original' is ours and
+  // 'copyright-study' may be a textbook page or a PDF, neither of which has a
+  // URL - so for those the credit line alone has to carry the provenance.
+  if (!LICENCE_NEEDS_NO_URL.includes(paper.licence)
+    && !String(paper.sourceUrl || '').startsWith('http')) {
     faults.push('copied text with no source link')
   }
 
@@ -326,6 +351,8 @@ module.exports = {
   readingMinutes,
   BANDS,
   GENRES,
+  LICENCES,
+  LICENCE_NEEDS_NO_URL,
   QUESTION_PLAN,
   REQUIRED_TYPES,
   bandFromYearGroup,

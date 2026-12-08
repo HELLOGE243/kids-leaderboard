@@ -250,9 +250,9 @@ eq('detail and inference alone make a publishable paper', noTrimmings, [])
 ok('an unknown genre is refused', Q.paperStructurallyOk({ ...goodPaper, genre: 'poetry' }).includes('unknown genre poetry'))
 ok('a missing attribution is refused', Q.paperStructurallyOk({ ...goodPaper, attribution: '' }).includes('no attribution'))
 
-// Provenance is not decoration: a passage we cannot say the origin of is one
-// we cannot defend having copied.
-ok('copied text with no source link is refused',
+// Every passage says where it came from. A link is asked for where there is
+// one to give.
+ok('a public-domain extract with no source link is refused',
   Q.paperStructurallyOk({ ...goodPaper, licence: 'public-domain', sourceUrl: '' })
     .includes('copied text with no source link'))
 eq('our own text needs no source link',
@@ -260,6 +260,24 @@ eq('our own text needs no source link',
 ok('an unknown licence is refused',
   Q.paperStructurallyOk({ ...goodPaper, licence: 'all-rights-reserved' })
     .includes('unknown licence all-rights-reserved'))
+
+// In-copyright material copied for a class to study: inside the app, for
+// enrolled students, published nowhere. A textbook page or a PDF has no URL,
+// so for this one the credit line carries the provenance on its own.
+eq('a passage copied for study is accepted',
+  Q.paperStructurallyOk({ ...goodPaper, licence: 'copyright-study', sourceUrl: '' }), [])
+eq('and with a link, if there is one', Q.paperStructurallyOk({
+  ...goodPaper, licence: 'copyright-study', sourceUrl: 'https://example.org/article',
+}), [])
+ok('but it still has to say who wrote it',
+  Q.paperStructurallyOk({ ...goodPaper, licence: 'copyright-study', sourceUrl: '', attribution: '' })
+    .includes('no attribution'))
+// Recorded as its own value rather than waved through as ours, so that what
+// the school holds and why stays answerable from the data.
+ok('it is not recorded as the school\'s own writing',
+  !Q.LICENCE_NEEDS_NO_URL.includes('public-domain')
+  && Q.LICENCES.includes('copyright-study')
+  && Q.LICENCES.includes('original'))
 ok('a passage at the wrong level is refused by the paper check',
   Q.paperStructurallyOk({ ...goodPaper, band: 'y6', text: HARD_BUT_SHORT }).some((f) => /reads at grade/.test(f)),
   JSON.stringify(Q.paperStructurallyOk({ ...goodPaper, band: 'y6', text: HARD_BUT_SHORT })))
