@@ -953,6 +953,187 @@ const TEACHER_PASSAGE = {
     /pull it from that day/.test(out.why), out.why)
 }
 
+// --- scheduling a passage for a particular day ----------------------------
+
+/** A banked teacher paper, ready to be placed. */
+const withBanked = async (over = {}) => {
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude().call })
+  const made = await job.paperFromPassage({ ...TEACHER_PASSAGE, ...over })
+  await job.bankPaper(made.paper)
+  return { db, job, paper: made.paper }
+}
+
+{
+  const { db, job, paper } = await withBanked()
+  const out = await job.schedulePaper('2026-12-15', paper.id)
+  ok('a banked passage can be set for a day', out.scheduled, JSON.stringify(out))
+  eq('in its own slot', out.slot, 'news/y6')
+
+  const daily = db.store.get('dailyQuest/2026-12-15')
+  ok('the day holds it', daily.papers.some((p) => p.id === paper.id))
+  ok('marked as placed rather than generated', daily.papers[0].scheduled === true)
+  eq('and the card names its quiz set', daily.papers[0].quizSetId, `quest-${paper.id}`)
+  eq('the set is dated to that day', db.store.get(`quizSets/quest-${paper.id}`).questDay, '2026-12-15')
+
+  const banked = db.store.get(`readingQuests/${paper.id}`)
+  eq('the bank records it as set once', banked.timesSet, 1)
+  eq('on that day', banked.lastSetOn, '2026-12-15')
+}
+
+// The failure this is really guarding against. runNight writes the day
+// document whole, so before it read the day first, a passage placed for next
+// Tuesday would be wiped at 2.30am that morning - and silently, because the
+// paper would still be sitting in the bank.
+{
+  const { db, job, paper } = await withBanked()
+  await job.schedulePaper('2026-12-15', paper.id)
+  const report = await job.runNight('2026-12-15')
+
+  const daily = db.store.get('dailyQuest/2026-12-15')
+  ok('a night does not wipe a passage set for that day',
+    daily.papers.some((p) => p.id === paper.id), JSON.stringify(daily.papers.map((p) => p.id)))
+  ok('and it is still marked as placed by hand',
+    daily.papers.find((p) => p.id === paper.id).scheduled === true)
+  eq('the night fills the other five slots around it', report.set, 6)
+  eq('and generates five rather than six',
+    report.made.filter((m) => !m.scheduled).length, 5)
+  ok('the placed one is reported as the teacher\'s',
+    report.made.some((m) => m.scheduled && m.slot === 'news/y6'))
+
+  const banked = db.store.get(`readingQuests/${paper.id}`)
+  eq('a night does not count it as set a second time', banked.timesSet, 1)
+}
+
+// Nor should the night pay to source a passage it is about to discard. Both
+// news slots have to be placed for this to say anything - news is written
+// twice a night, once per band.
+{
+  const db = fakeDb()
+  const claude = fakeClaude()
+  const job = questJob.make({ db, callClaude: claude.call })
+  for (const band of ['y6', 'y9']) {
+    const made = await job.paperFromPassage({ ...TEACHER_PASSAGE, band, title: `News for ${band}` })
+    await job.bankPaper(made.paper)
+    await job.schedulePaper('2026-12-15', made.paper.id)
+  }
+  const before = claude.log.length
+  const report = await job.runNight('2026-12-15')
+  const prompts = claude.log.slice(before).map((c) => c.prompt).join(' | ')
+  ok('the night writes no news report when both news slots are placed',
+    !/Write a short news report/.test(prompts), prompts.slice(0, 300))
+  eq('and still sets six', report.set, 6)
+  eq('two of them placed by hand', report.made.filter((m) => m.scheduled).length, 2)
+}
+
+{
+  const { db, job, paper } = await withBanked()
+  const second = await job.paperFromPassage({ ...TEACHER_PASSAGE, title: 'The other lamp' })
+  await job.bankPaper(second.paper)
+
+  await job.schedulePaper('2026-12-15', paper.id)
+  const out = await job.schedulePaper('2026-12-15', second.paper.id)
+  ok('placing a second passage in the same slot replaces the first', out.scheduled)
+  eq('and says what it replaced', out.replaced, paper.title)
+
+  const daily = db.store.get('dailyQuest/2026-12-15')
+  eq('only one paper holds the slot', daily.papers.filter((p) => p.genre === 'news' && p.band === 'y6').length, 1)
+  eq('and it is the new one', daily.papers[0].id, second.paper.id)
+  // Replaced, not condemned.
+  ok('the one it replaced is still in the bank, unpulled',
+    db.store.get(`readingQuests/${paper.id}`).pulled !== true)
+}
+
+{
+  const { job, paper } = await withBanked()
+  await job.schedulePaper('2026-12-15', paper.id)
+  const again = await job.schedulePaper('2026-12-15', paper.id)
+  ok('setting the same passage on the same day twice is refused', !again.scheduled)
+  ok('and says why', /already set for that day/.test(again.why), again.why)
+}
+
+{
+  const { job } = await withBanked()
+  const out = await job.schedulePaper('2026-12-15', 'tq-nothing')
+  ok('a paper that is not in the bank cannot be set', !out.scheduled)
+  ok('and says so', /no such paper/.test(out.why), out.why)
+}
+
+{
+  const { db, job, paper } = await withBanked()
+  await db.collection('readingQuests').doc(paper.id).set({ pulled: true }, { merge: true })
+  const out = await job.schedulePaper('2026-12-15', paper.id)
+  ok('a pulled paper cannot be set for a day', !out.scheduled)
+  ok('and says why', /taken down/.test(out.why), out.why)
+}
+
+// --- taking one back off --------------------------------------------------
+//
+// Not the same act as pulling. Pull means never again; this undoes a
+// placement, and getting a date wrong must not cost a passage.
+{
+  const { db, job, paper } = await withBanked()
+  await job.schedulePaper('2026-12-15', paper.id)
+  const out = await job.unschedulePaper('2026-12-15', paper.id)
+  ok('a placed passage can be taken back off', out.unscheduled, JSON.stringify(out))
+
+  const daily = db.store.get('dailyQuest/2026-12-15')
+  ok('the day no longer holds it', !daily.papers.some((p) => p.id === paper.id))
+
+  const banked = db.store.get(`readingQuests/${paper.id}`)
+  ok('and it is NOT condemned', banked.pulled !== true)
+  eq('its count of outings goes back down', banked.timesSet, 0)
+  eq('and it returns to the front of the queue', banked.lastSetOn, job.UNSET_DAY)
+}
+
+{
+  // Which is to say: it gets used again rather than quietly shelved.
+  const { db, job, paper } = await withBanked()
+  await job.schedulePaper('2026-12-15', paper.id)
+  await job.unschedulePaper('2026-12-15', paper.id)
+  const report = await job.runNight('2026-12-20')
+  ok('an unscheduled passage is taken by a later night',
+    report.made.some((m) => m.teacher && m.title === paper.title),
+    JSON.stringify(report.made.map((m) => m.title)))
+  eq('and the day it was taken off is empty of it',
+    (db.store.get('dailyQuest/2026-12-15').papers || []).filter((p) => p.id === paper.id).length, 0)
+}
+
+{
+  const { job, paper } = await withBanked()
+  const out = await job.unschedulePaper('2026-12-15', paper.id)
+  ok('taking a passage off a day it was never on is refused', !out.unscheduled)
+  ok('and says why', /no quest is set for that day/.test(out.why), out.why)
+}
+
+{
+  // A paper the night generated has nowhere to go back to, so it is Pull or
+  // nothing - and saying that is better than pretending to unschedule it.
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude().call })
+  await job.runNight('2026-12-15')
+  const generated = db.store.get('dailyQuest/2026-12-15').papers[0]
+  const out = await job.unschedulePaper('2026-12-15', generated.id)
+  ok('a paper the night set is not unscheduled', !out.unscheduled)
+  ok('it points at Pull instead', /Pull/.test(out.why), out.why)
+}
+
+{
+  // A day holding only placed papers is still a day, and must be written.
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude({ unreachable: true }).call })
+  const seed = questJob.make({ db, callClaude: fakeClaude().call })
+  const made = await seed.paperFromPassage(TEACHER_PASSAGE)
+  await seed.bankPaper(made.paper)
+  await seed.schedulePaper('2026-12-16', made.paper.id)
+  const report = await job.runNight('2026-12-16')
+  // The model being unreachable is reported as an error rather than six
+  // missed slots, and the placed paper is untouched by that.
+  ok('a night that cannot reach the model leaves a placed paper standing',
+    db.store.get('dailyQuest/2026-12-16').papers.some((p) => p.id === made.paper.id),
+    JSON.stringify(report))
+}
+
 console.log(`\n${pass} pass, ${fails.length} fail`)
 if (fails.length) {
   console.log(fails.map((f) => `  - ${f}`).join('\n'))

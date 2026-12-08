@@ -987,6 +987,24 @@ function make(deps) {
 
     const report = { day: dayKey, made: [], reused: [], missed: [], bankBefore: index.count }
 
+    // Slots a teacher has already placed a paper in for this day.
+    //
+    // The day document is written whole at the end of this function, so
+    // without reading it first a night would wipe anything scheduled in
+    // advance - and silently, since the paper would still be in the bank. A
+    // scheduled slot is left exactly as it is and nothing is generated for
+    // it, which is also what stops the night paying for a passage it is
+    // about to throw away.
+    //
+    // Only entries marked `scheduled` are protected. A paper last night's run
+    // put there is not, because "Generate now" has always meant replace what
+    // is set, and a teacher's placement is the only thing that outranks it.
+    const existing = await db.collection(DAILY_QUEST).doc(dayKey).get()
+    const kept = new Map()
+    for (const p of (existing.exists ? (existing.data() || {}).papers : []) || []) {
+      if (p && p.scheduled && p.id) kept.set(`${p.genre}/${p.band}`, p)
+    }
+
     // A teacher's passage is used before anything the night would write.
     //
     // The bank used to be a fallback only, which was right when everything in
@@ -1000,6 +1018,8 @@ function make(deps) {
     const claimed = new Set()
     const fromTeacher = new Map()
     for (const slot of slots) {
+      // A slot already placed by hand needs nothing found for it.
+      if (kept.has(`${slot.genre}/${slot.band}`)) continue
       try {
         const got = await freshTeacherPaper(slot.genre, slot.band, claimed)
         if (got) {
@@ -1015,7 +1035,11 @@ function make(deps) {
     // Six slots at once: each is several model calls and a book download, and
     // the function has nine minutes.
     const built = await Promise.all(slots.map(async (slot) => {
-      const mine = fromTeacher.get(`${slot.genre}/${slot.band}`)
+      const label = `${slot.genre}/${slot.band}`
+      // Placed by a teacher for this day: kept as it stands, and nothing is
+      // generated or paid for.
+      if (kept.has(label)) return { slot, paper: null, why: [], entry: kept.get(label) }
+      const mine = fromTeacher.get(label)
       if (mine) return { slot, paper: mine, why: [], teacher: true }
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
@@ -1037,8 +1061,24 @@ function make(deps) {
     const papers = []
     const usedIds = new Set()
 
+    // Day entries a teacher placed, carried through untouched. They are
+    // already entries rather than papers - their quiz sets were published
+    // when they were scheduled - so they travel separately from `papers`,
+    // which holds papers this run still has to publish.
+    const placed = []
+
     for (const out of built) {
       const label = `${out.slot.genre}/${out.slot.band}`
+
+      if (out.entry) {
+        placed.push(out.entry)
+        usedIds.add(out.entry.id)
+        report.made.push({
+          slot: label, title: out.entry.title, fk: out.entry.readability?.fk ?? null,
+          dropped: [], teacher: true, scheduled: true,
+        })
+        continue
+      }
 
       // A teacher's paper is already in the bank, so it is marked as set
       // rather than written again. A full overwrite here would reset the
@@ -1111,23 +1151,124 @@ function make(deps) {
     console.log(`questNightly: ${dayKey} ${JSON.stringify(report)}`)
 
     // Nothing at all leaves yesterday's quest standing, which is better than
-    // an empty card that says there is no reading today.
-    if (!papers.length) {
+    // an empty card that says there is no reading today. A day that holds
+    // only scheduled papers is not nothing, so it is written.
+    if (!papers.length && !placed.length) {
       console.error(`questNightly: nothing could be set for ${dayKey}`)
       return { ...report, set: 0 }
     }
 
     // Each paper becomes a quiz set before the day's index names it, so a
-    // card can never point at a paper a student cannot open.
+    // card can never point at a paper a student cannot open. The scheduled
+    // ones were published when they were placed.
     for (const p of papers) await publishQuizSet(p, dayKey)
 
+    const entries = [...placed, ...papers.map((p) => QQ.dayEntryFromPaper(p, dayKey))]
     await db.collection(DAILY_QUEST).doc(dayKey).set({
       day: dayKey,
       setAt: Date.now(),
-      papers: papers.map((p) => QQ.dayEntryFromPaper(p, dayKey)),
+      papers: entries,
     })
 
-    return { ...report, set: papers.length }
+    return { ...report, set: entries.length }
+  }
+
+  /**
+   * A banked paper set for a particular day by a teacher.
+   *
+   * The bank's own rotation decides when a passage is used, which is the
+   * right default and the wrong answer when a passage belongs to a
+   * particular lesson. So a teacher can place one.
+   *
+   * The entry is marked `scheduled`, and that mark is what makes this
+   * survive: runNight writes the day document whole, so without a way to
+   * tell a teacher's placement from last night's output, the 2.30am run
+   * would quietly wipe anything set in advance. A night keeps a scheduled
+   * slot and does not generate for it.
+   *
+   * One paper per slot, so placing one into an occupied slot replaces what
+   * was there. The replaced paper stays in the bank.
+   */
+  async function schedulePaper(dayKey, paperId) {
+    const bankRef = db.collection(QUEST_BANK).doc(String(paperId))
+    const snap = await bankRef.get()
+    if (!snap.exists) return { scheduled: false, why: 'there is no such paper in the bank' }
+    const paper = snap.data() || {}
+    if (paper.pulled) return { scheduled: false, why: 'that paper was taken down and cannot be set again' }
+    if (!paper.id) return { scheduled: false, why: 'that bank entry has no paper in it' }
+
+    const ref = db.collection(DAILY_QUEST).doc(String(dayKey))
+    const daySnap = await ref.get()
+    const doc = daySnap.exists ? (daySnap.data() || {}) : {}
+    const papers = Array.isArray(doc.papers) ? doc.papers : []
+
+    const sameSlot = (p) => p && p.genre === paper.genre && p.band === paper.band
+    const already = papers.find((p) => p && p.id === paper.id)
+    if (already) {
+      return { scheduled: false, why: 'that paper is already set for that day' }
+    }
+    const replaced = papers.find(sameSlot)
+
+    // The set before the day's index names it, so a card can never point at
+    // a paper a student cannot open.
+    await publishQuizSet(paper, dayKey)
+    const entry = { ...QQ.dayEntryFromPaper(paper, dayKey), scheduled: true }
+
+    await ref.set({
+      day: String(dayKey),
+      setAt: Date.now(),
+      papers: [...papers.filter((p) => !sameSlot(p)), entry],
+    })
+    await bankRef.set(
+      { lastSetOn: String(dayKey), timesSet: (Number(paper.timesSet) || 0) + 1 },
+      { merge: true },
+    )
+    return {
+      scheduled: true,
+      slot: `${paper.genre}/${paper.band}`,
+      replaced: replaced ? replaced.title : null,
+      papersOnDay: papers.filter((p) => !sameSlot(p)).length + 1,
+    }
+  }
+
+  /**
+   * Taking a scheduled paper off a day without condemning it.
+   *
+   * Not the same act as pulling. Pull means a paper should never be set
+   * again, which is the right answer to "this is unsuitable" and much too
+   * strong for "I put it on the wrong Tuesday". So this removes the entry and
+   * hands the paper back to the bank as though it had never been set, which
+   * is also what makes the night pick it up again as fresh material.
+   */
+  async function unschedulePaper(dayKey, paperId) {
+    const ref = db.collection(DAILY_QUEST).doc(String(dayKey))
+    const daySnap = await ref.get()
+    if (!daySnap.exists) return { unscheduled: false, why: 'no quest is set for that day' }
+    const doc = daySnap.data() || {}
+    const papers = Array.isArray(doc.papers) ? doc.papers : []
+    const gone = papers.find((p) => p && p.id === paperId)
+    if (!gone) return { unscheduled: false, why: 'that paper is not set for that day' }
+    if (!gone.scheduled) {
+      return {
+        unscheduled: false,
+        why: 'the night set that paper rather than a teacher, so take it down with Pull',
+      }
+    }
+
+    await ref.set({ ...doc, papers: papers.filter((p) => !(p && p.id === paperId)), setAt: Date.now() })
+
+    const bankRef = db.collection(QUEST_BANK).doc(String(paperId))
+    const banked = await bankRef.get()
+    if (banked.exists) {
+      const times = Math.max(0, (Number((banked.data() || {}).timesSet) || 0) - 1)
+      await bankRef.set(
+        // Back to the front of the queue when this was its only outing, so an
+        // unscheduled passage is used rather than quietly shelved.
+        { timesSet: times, lastSetOn: times ? (banked.data() || {}).lastSetOn || UNSET_DAY : UNSET_DAY },
+        { merge: true },
+      )
+    }
+    return { unscheduled: true, slot: `${gone.genre}/${gone.band}`, papersLeft: papers.length - 1 }
   }
 
   /**
@@ -1215,6 +1356,8 @@ function make(deps) {
     questionsForPaper,
     paperFromPassage,
     bankPaper,
+    schedulePaper,
+    unschedulePaper,
     freshTeacherPaper,
     UNSET_DAY,
     readIndex,

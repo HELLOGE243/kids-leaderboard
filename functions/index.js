@@ -3704,6 +3704,42 @@ exports.questPull = functions
     })
   })
 
+// A banked paper placed on, or taken off, a particular day.
+//
+// Here for the same reason questPull is: the rules forbid writing dailyQuest
+// from a browser at all, because a student who could edit that document could
+// edit themselves the answers.
+exports.questSchedule = functions
+  .region('australia-southeast1')
+  .runWith({ timeoutSeconds: 60, memory: '256MB' })
+  .https.onRequest((req, res) => {
+    cors(req, res, async () => {
+      if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+      const caller = await verifyCaller(req)
+      if (!caller || caller.admin !== true) return res.status(403).json({ error: 'Admin sign-in required' })
+
+      const day = String((req.body && req.body.day) || '')
+      const paperId = String((req.body && req.body.paperId) || '')
+      const off = (req.body && req.body.off) === true
+      if (!paperId || !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+        return res.status(400).json({ error: 'A day and a paper id are needed' })
+      }
+      try {
+        const out = off
+          ? await questJob.unschedulePaper(day, paperId)
+          : await questJob.schedulePaper(day, paperId)
+        if (out.scheduled || out.unscheduled) {
+          console.info(`questSchedule: ${off ? 'took' : 'put'} ${paperId} ${off ? 'off' : 'on'} ${day} `
+            + `by ${caller.name || caller.uid || 'an admin'}`)
+        }
+        return res.json(out)
+      } catch (e) {
+        console.error('questSchedule failed:', e)
+        return res.status(500).json({ error: String(e.message || e) })
+      }
+    })
+  })
+
 // A passage a teacher wrote or chose, turned into a paper and banked.
 //
 // Here rather than in the browser for two reasons. The rules forbid writing

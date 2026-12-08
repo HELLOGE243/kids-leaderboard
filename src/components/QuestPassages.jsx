@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { addQuestPassage, loadTeacherQuestBank, pullQuestPaper } from '../data/firebase.js'
+import {
+  addQuestPassage, loadTeacherQuestBank, pullQuestPaper, scheduleQuestPaper,
+} from '../data/firebase.js'
+
+/** The Sydney date, which is the date a quest is set for. */
+function todayKey() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Australia/Sydney', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date())
+}
 
 const BAND_LABEL = { y6: 'Year 6', y9: 'Year 9' }
 const GENRE_LABEL = { news: 'News', essay: 'Essay', fiction: 'Fiction' }
@@ -84,6 +93,11 @@ function QuestPassages({ onChanged, onEditQuiz }) {
   const [busy, setBusy] = useState('')
   const [result, setResult] = useState(null)
   const [bank, setBank] = useState({ loading: true, papers: [] })
+  // One date box for the whole table rather than one a row. A teacher sets a
+  // day and then places the passages for it, which is the order the work
+  // happens in; a date per row would be six pickers to fill the same day in.
+  const [day, setDay] = useState(todayKey())
+  const [note, setNote] = useState('')
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
   const licence = LICENCES.find((l) => l.value === form.licence) || LICENCES[0]
@@ -133,6 +147,20 @@ function QuestPassages({ onChanged, onEditQuiz }) {
       load()
       onChanged?.()
     }
+  }
+
+  async function place(paper) {
+    setBusy(paper.id)
+    setNote('')
+    const out = await scheduleQuestPaper(day, paper.id)
+    setBusy('')
+    setNote(out.scheduled
+      ? `“${paper.title}” is set for ${day}.`
+        + (out.replaced ? ` It took the place of “${out.replaced}”, which is still in the bank.` : '')
+        + ' The night will leave it alone.'
+      : `It could not be set: ${out.why}`)
+    load()
+    onChanged?.()
   }
 
   async function discard(paper) {
@@ -284,8 +312,13 @@ function QuestPassages({ onChanged, onEditQuiz }) {
       <div className="qp-bank">
         <div className="qa-bar">
           <h3 className="td2-h2 qp-bank-head">The bank</h3>
+          <label className="qa-field">
+            <span>Set for</span>
+            <input type="date" className="input" value={day} onChange={(e) => setDay(e.target.value)} />
+          </label>
           <button className="btn btn-outline" disabled={!!busy} onClick={load}>Reload</button>
         </div>
+        {note && <p className="qa-note">{note}</p>}
         {bank.loading && <p className="td2-muted td2-small">Loading…</p>}
         {!bank.loading && !live.length && (
           <p className="td2-muted td2-small">
@@ -298,6 +331,8 @@ function QuestPassages({ onChanged, onEditQuiz }) {
             <p className="td2-muted td2-small">
               {live.length} passage{live.length === 1 ? '' : 's'}, {waiting.length} still waiting to
               be set. Review the questions in the quiz editor &mdash; a fix there is what students sit.
+              <strong> Set for</strong> places one on the date above and the night leaves that slot
+              alone; left to itself, the night takes unused passages first anyway.
             </p>
             <table className="qa-table">
               <thead>
@@ -331,6 +366,14 @@ function QuestPassages({ onChanged, onEditQuiz }) {
                         : <span className="qp-waiting">waiting</span>}
                     </td>
                     <td className="qa-acts">
+                      <button
+                        className="btn btn-outline qa-pull"
+                        disabled={!!busy || !day}
+                        title={`Set this passage for ${day || 'the chosen date'}`}
+                        onClick={() => place(p)}
+                      >
+                        {busy === p.id ? 'Setting…' : 'Set for day'}
+                      </button>
                       {onEditQuiz && p.quizSetId && (
                         <button
                           className="btn btn-outline qa-pull"

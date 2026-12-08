@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { loadDailyQuest, pullQuestPaper, runQuestNight } from '../data/firebase.js'
+import { loadDailyQuest, pullQuestPaper, runQuestNight, scheduleQuestPaper } from '../data/firebase.js'
 import { getImportedQuizSet } from '../data/store.js'
 
 /** The Sydney date, which is the date the night sets a quest for. */
@@ -67,6 +67,26 @@ function QuestAdmin({ onChanged, onEditQuiz }) {
     setNote(out.pulled
       ? `Pulled. ${out.replacedWith ? `Replaced with "${out.replacedWith}".` : 'Nothing in the bank to replace it with.'}`
       : `Could not pull it: ${out.why}`)
+    load(day)
+    onChanged?.()
+  }
+
+  /**
+   * Takes a paper a teacher placed back off the day.
+   *
+   * Separate from Pull, and no confirmation, because the two acts are not the
+   * same size. Pull condemns a paper for good and asks first. This undoes a
+   * placement: the paper goes back to the bank unmarked and is picked up again
+   * as fresh material, so getting it wrong costs nothing.
+   */
+  async function unschedule(paper) {
+    setBusy(paper.id)
+    setNote('')
+    const out = await scheduleQuestPaper(day, paper.id, { off: true })
+    setBusy('')
+    setNote(out.unscheduled
+      ? `“${paper.title}” is off ${day} and back in the bank.`
+      : `It could not be taken off: ${out.why}`)
     load(day)
     onChanged?.()
   }
@@ -176,7 +196,10 @@ function QuestAdmin({ onChanged, onEditQuiz }) {
                 const set = getImportedQuizSet(p.quizSetId)
                 return (
                   <tr key={p.id}>
-                    <td className="qa-slot">{p.genre}<br /><span>{BAND_LABEL[p.band] || p.band}</span></td>
+                    <td className="qa-slot">
+                      {p.genre}<br /><span>{BAND_LABEL[p.band] || p.band}</span>
+                      {p.scheduled && <><br /><span className="qp-waiting" title="Placed by a teacher, not generated">set by hand</span></>}
+                    </td>
                     <td>
                       <button className="qa-link" onClick={() => setOpen(open === p.id ? null : p.id)}>
                         {p.title}
@@ -230,9 +253,23 @@ function QuestAdmin({ onChanged, onEditQuiz }) {
                           Edit
                         </button>
                       )}
+                      {/* A paper a teacher placed can come back off without
+                          being condemned. One the night set cannot: there is
+                          nowhere to put it back to. */}
+                      {p.scheduled && (
+                        <button
+                          className="btn btn-outline qa-pull"
+                          disabled={!!busy}
+                          title="Take it off this day and leave it in the bank"
+                          onClick={() => unschedule(p)}
+                        >
+                          {busy === p.id ? 'Removing…' : 'Take off'}
+                        </button>
+                      )}
                       <button
                         className="btn btn-outline qa-pull"
                         disabled={!!busy}
+                        title="Take it down for good - it will never be set again"
                         onClick={() => pull(p)}
                       >
                         {busy === p.id ? 'Pulling…' : 'Pull'}

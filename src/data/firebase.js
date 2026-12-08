@@ -574,6 +574,9 @@ export async function loadDailyQuest(dayKey) {
         sourceUrl: p.sourceUrl || '',
         attribution: p.attribution || '',
         licence: p.licence || '',
+        // A teacher placed this on the day, rather than the night setting it.
+        // The panel offers to take it off again; the night leaves it alone.
+        scheduled: p.scheduled === true,
         wordCount: Number(p.wordCount) || 0,
         minutes: Number(p.minutes) || 1,
         questionCount: Number(p.questionCount) || 0,
@@ -678,6 +681,35 @@ export async function addQuestPassage(passage) {
   } catch (e) {
     console.warn('addQuestPassage failed:', e)
     return { banked: false, error: String(e.message || e) }
+  }
+}
+
+/**
+ * Puts a banked paper on a day, or takes it off again.
+ *
+ * Taking it off is not the same act as pulling it. Pull means a paper should
+ * never be set again, which is right for something unsuitable and far too
+ * strong for a passage put on the wrong Tuesday - so this hands it back to
+ * the bank as though it had never been set.
+ *
+ * @param {string} dayKey the Sydney date, YYYY-MM-DD
+ * @param {string} paperId
+ * @param {{off?: boolean}} [opts]
+ */
+export async function scheduleQuestPaper(dayKey, paperId, opts = {}) {
+  try {
+    const { authedFetch, FUNCTIONS_BASE } = await import('./auth.js')
+    const res = await authedFetch(`${FUNCTIONS_BASE}/questSchedule`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ day: String(dayKey), paperId: String(paperId), off: opts.off === true }),
+    })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) return { scheduled: false, unscheduled: false, why: body.error || `the server said ${res.status}` }
+    return body
+  } catch (e) {
+    console.warn('scheduleQuestPaper failed:', e)
+    return { scheduled: false, unscheduled: false, why: String(e.message || e) }
   }
 }
 
