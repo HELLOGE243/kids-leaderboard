@@ -106,6 +106,73 @@ const BANDS = {
 const GENRES = ['news', 'essay', 'fiction']
 
 /**
+ * The genres the night writes for itself.
+ *
+ * News is not among them, and that is the whole of the change: a news
+ * report has to be true, which means reading several live sources and
+ * agreeing the facts between them. The generator could not do it - its
+ * search would return an index page, it would rightly refuse to invent
+ * numbers, and the slot came back empty. A teacher pasting an article does
+ * that sourcing in the act of choosing it, so news is supplied by hand and
+ * the night only places what the bank already holds.
+ *
+ * Kept as a list rather than a `genre !== 'news'` test so that turning a
+ * genre over to teachers, or back, is one edit in one place.
+ */
+const GENERATED_GENRES = ['essay', 'fiction']
+
+/** Whether the night writes this genre, or waits for a teacher to bank one. */
+function isGenerated(genre) {
+  return GENERATED_GENRES.includes(String(genre || ''))
+}
+
+/**
+ * How many times a paper has been set, for ordering purposes.
+ *
+ * Absent is zero. A paper banked before the bank counted settings has no
+ * `timesSet` at all, and reading that as NaN would sort it past everything
+ * or nowhere depending on the comparison - either way it would never be
+ * picked again.
+ */
+function timesSetOf(paper) {
+  const n = Number((paper || {}).timesSet)
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+}
+
+/**
+ * The next paper to set from a pool, so the pool is used in whole cycles.
+ *
+ * Least-set first, and only then least-recently-set. Ordering by the date
+ * alone very nearly does this already - a paper that has never been set
+ * carries a date that sorts before every real one - but it breaks as soon
+ * as a date is wrong or missing, and a paper whose `lastSetOn` was never
+ * written would then be served every single night. Counting settings says
+ * what was actually meant: nothing goes round twice until everything has
+ * gone round once.
+ *
+ * The id is the last tiebreak so that two papers banked in the same minute
+ * do not depend on the order Firestore happened to return them in. A night
+ * that picks differently on a retry is a night that sets two papers.
+ *
+ * @param {Array<object>} pool papers for one genre and band
+ * @param {Set<string>} [exclude] ids already taken by another slot tonight
+ * @returns {object|null}
+ */
+function nextInCycle(pool, exclude) {
+  const taken = exclude || new Set()
+  const usable = (Array.isArray(pool) ? pool : []).filter((p) => {
+    if (!p || !p.id) return false
+    // A paper a teacher took down does not come back, here or anywhere.
+    if (p.pulled) return false
+    return !taken.has(p.id)
+  })
+  usable.sort((a, b) => (timesSetOf(a) - timesSetOf(b))
+    || String(a.lastSetOn || '').localeCompare(String(b.lastSetOn || ''))
+    || String(a.id).localeCompare(String(b.id)))
+  return usable[0] || null
+}
+
+/**
  * What a passage may be set under.
  *
  * The generator can only ever produce two of these: it writes its own news
@@ -449,6 +516,10 @@ module.exports = {
   readingMinutes,
   BANDS,
   GENRES,
+  GENERATED_GENRES,
+  isGenerated,
+  timesSetOf,
+  nextInCycle,
   LICENCES,
   LICENCE_NEEDS_NO_URL,
   QUESTION_PLAN,

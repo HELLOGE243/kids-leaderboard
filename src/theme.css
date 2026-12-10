@@ -20479,6 +20479,9 @@ form[aria-busy="true"] input, form[aria-busy="true"] select { opacity: 0.6; curs
 }
 .qp-guide { margin: 0; font-size: 0.72rem; color: var(--text-dim); flex: 1 1 200px; }
 .qp-guide-block { margin: -4px 0 10px; }
+/* The news note is a consequence, not a guide: nobody banking one means
+   a morning with an empty slot, so it reads as the brighter of the two. */
+.qp-guide-note { flex: 1 1 100%; color: var(--text); font-weight: 600; }
 .qp-actions {
   display: flex; gap: 12px; align-items: center; justify-content: space-between;
   flex-wrap: wrap; margin-top: 4px;

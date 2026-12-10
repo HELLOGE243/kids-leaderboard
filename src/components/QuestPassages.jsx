@@ -295,6 +295,20 @@ function QuestPassages({ onChanged, onEditQuiz }) {
             Usually {BAND_GUIDE[form.band].words}, {BAND_GUIDE[form.band].level}. A guide, not a
             rule &mdash; you have read the passage and the formula has not.
           </p>
+          {/* Said here rather than in a help page, because the consequence of
+              not knowing it is a morning with no news task. The night used to
+              write its own reports and could not: a report has to be true,
+              which means reading several live sources and agreeing the facts
+              between them, and what came back was a search that failed and an
+              honest refusal to invent numbers. So news is ours to bank now,
+              and a day nobody has banked one for has an empty news slot. */}
+          {form.genre === 'news' && (
+            <p className="qp-guide qp-guide-note">
+              News is not generated. Every news task comes from here, so a day
+              nobody has banked one for goes without &mdash; two a day keeps
+              both levels covered.
+            </p>
+          )}
         </div>
 
         <label className="qa-field qp-wide">

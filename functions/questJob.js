@@ -30,6 +30,16 @@ const CLEAR_BEFORE = () => new Date().getFullYear() - 70
 
 /** Generate eight to keep six: the gates throw away a fifth of them. */
 const QUESTIONS_WANTED = 6
+
+/**
+ * How much of one genre and band's bank is read when a slot falls back to it.
+ *
+ * Read whole rather than taken one at a time, because the choice is "least
+ * set, then least recently set" and that cannot be made one document at a
+ * time. Has to stay comfortably above the papers a single genre and band
+ * will hold; at a few dozen in the whole bank it is not close.
+ */
+const BANK_POOL = 60
 const QUESTIONS_ASKED = 8
 
 /** How many different books to try before giving a slot up. */
@@ -1003,17 +1013,22 @@ function make(deps) {
       .where('genre', '==', genre)
       .where('band', '==', band)
       .orderBy('lastSetOn', 'asc')
-      .limit(20)
+      .limit(BANK_POOL)
       .get()
-    for (const docSnap of snap.docs) {
-      const paper = docSnap.data()
-      if (!paper || !paper.id) continue
-      if (exclude.has(paper.id)) continue
-      // A paper a teacher took down does not come back, here or anywhere.
-      if (paper.pulled) continue
-      return paper
-    }
-    return null
+    // Ordered by date in the query and by cycle in memory, rather than by
+    // cycle in the query.
+    //
+    // Firestore drops a document that lacks a field the query orders by, so
+    // ordering by `timesSet` would make a paper banked before the bank counted
+    // settings invisible - not passed over, gone. It would also need a second
+    // composite index, which is a thing a nightly job cannot be left waiting
+    // on. Ordering by the date gets the stalest papers out of the collection,
+    // and `nextInCycle` decides between them, where an absent count is simply
+    // zero.
+    //
+    // The pool is read whole for that reason, so BANK_POOL has to exceed the
+    // papers one genre and band will ever hold. It does, several times over.
+    return QL.nextInCycle(snap.docs.map((d) => d.data()), exclude)
   }
 
   /** Tonight's six, banked, and set for the day. */
@@ -1137,6 +1152,21 @@ function make(deps) {
       if (kept.has(label)) return { slot, paper: null, why: [], entry: kept.get(label) }
       const mine = fromTeacher.get(label)
       if (mine) return { slot, paper: mine, why: [], teacher: true }
+      // A genre teachers supply is never generated, only placed. Falling
+      // through to the bank below is the whole of the behaviour: an unused
+      // teacher paper was already claimed above, so what is left is a
+      // recycled one, and if the bank is empty the slot is honestly missed.
+      //
+      // Said as a reason rather than left silent, because "no news today"
+      // read as a generator failure for a fortnight, and the thing a teacher
+      // needs to be told is that the bank wants filling.
+      if (!QL.isGenerated(slot.genre)) {
+        return {
+          slot,
+          paper: null,
+          why: [`${slot.genre} is supplied by teachers, and the bank has none unused for ${slot.band}`],
+        }
+      }
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
           const got = await buildPaper(slot.genre, slot.band, index)
@@ -1228,7 +1258,7 @@ function make(deps) {
       const spare = await fromBank(out.slot.genre, out.slot.band, usedIds)
       if (spare) {
         await db.collection(QUEST_BANK).doc(spare.id).set(
-          { lastSetOn: dayKey, timesSet: (Number(spare.timesSet) || 1) + 1 },
+          { lastSetOn: dayKey, timesSet: QL.timesSetOf(spare) + 1 },
           { merge: true },
         )
         papers.push(spare)
@@ -1425,7 +1455,7 @@ function make(deps) {
 
     if (replacement) {
       await db.collection(QUEST_BANK).doc(replacement.id).set(
-        { lastSetOn: dayKey, timesSet: (Number(replacement.timesSet) || 1) + 1 },
+        { lastSetOn: dayKey, timesSet: QL.timesSetOf(replacement) + 1 },
         { merge: true },
       )
       await publishQuizSet(replacement, dayKey)
@@ -1457,6 +1487,7 @@ function make(deps) {
     unschedulePaper,
     freshTeacherPaper,
     UNSET_DAY,
+    BANK_POOL,
     readIndex,
     candidateWorks,
     passageFromBooks,

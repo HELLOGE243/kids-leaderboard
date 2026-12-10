@@ -9,6 +9,12 @@
  * happens when a check vetoes a passage or a question. It costs nothing and
  * touches nothing.
  *
+ * Four of the six are generated, not six. News is supplied by teachers, so a
+ * night whose bank holds no news paper fills the essay and fiction slots and
+ * reports the news ones as missed, with the reason. That is the ordinary case
+ * here because the stub bank starts empty; the nights further down that stock
+ * a news paper first are the ones that show a full day.
+ *
  * What it cannot tell you is whether the questions are any good. That needs a
  * real model and a teacher reading a week of them.
  *
@@ -262,21 +268,25 @@ const run = async (behaviour) => {
   fetches = 0
   const { db, report, claude } = await run()
 
-  eq('all six slots are set', report.set, 6)
-  eq('all six were generated rather than reused', report.made.length, 6)
-  eq('nothing was missed', report.missed, [])
+  eq('the four generated slots are set', report.set, 4)
+  eq('all four were generated rather than reused', report.made.length, 4)
+  eq('the news slots are the only ones missed',
+    report.missed.map((m) => m.slot).sort(), ['news/y6', 'news/y9'])
+  ok('and they say a teacher supplies them',
+    report.missed.every((m) => m.why.join(' ').includes('supplied by teachers')),
+    JSON.stringify(report.missed))
 
   const bank = [...db.store.keys()].filter((k) => k.startsWith('readingQuests/'))
-  eq('six papers are banked', bank.length, 6)
+  eq('four papers are banked', bank.length, 4)
 
   const daily = db.store.get('dailyQuest/2026-11-03')
   ok('the day is written', !!daily)
-  eq('the day holds six papers', daily.papers.length, 6)
+  eq('the day holds four papers', daily.papers.length, 4)
   eq('the day is labelled', daily.day, '2026-11-03')
 
   const slots = daily.papers.map((p) => `${p.genre}/${p.band}`).sort()
-  eq('one paper per genre and band', slots,
-    ['essay/y6', 'essay/y9', 'fiction/y6', 'fiction/y9', 'news/y6', 'news/y9'])
+  eq('one paper per generated genre and band', slots,
+    ['essay/y6', 'essay/y9', 'fiction/y6', 'fiction/y9'])
 
   // The day's document is an index now: a card's worth of each paper, and the
   // id of the quiz set that holds the passage and the questions. Everything
@@ -288,13 +298,13 @@ const run = async (behaviour) => {
   ok('no paper carries its questions in the day index',
     daily.papers.every((p) => p.questions === undefined && p.text === undefined))
   ok('every card names its quiz set', daily.papers.every((p) => p.quizSetId === `quest-${p.id}`))
-  eq('every card says how many questions', daily.papers.map((p) => p.questionCount), [6, 6, 6, 6, 6, 6])
+  eq('every card says how many questions', daily.papers.map((p) => p.questionCount), [6, 6, 6, 6])
 
   // Every paper must survive the same check the job applies before banking.
   const faults = daily.papers.flatMap((p) => QL.paperStructurallyOk(banked(p)).map((f) => `${p.genre}/${p.band}: ${f}`))
   eq('every paper passes the structural check', faults, [])
 
-  eq('every paper has six questions', daily.papers.map((p) => banked(p).questions.length), [6, 6, 6, 6, 6, 6])
+  eq('every paper has six questions', daily.papers.map((p) => banked(p).questions.length), [6, 6, 6, 6])
 
   // The answer is rotated to a position taken in turn as each is written, so a
   // child pressing the same button every time scores a quarter.
@@ -303,11 +313,11 @@ const run = async (behaviour) => {
 
   // --- the quiz set is the paper a student actually sits ------------------
   eq('one quiz set per paper',
-    [...db.store.keys()].filter((k) => k.startsWith('quizSets/')).length, 6)
+    [...db.store.keys()].filter((k) => k.startsWith('quizSets/')).length, 4)
   ok('every set is marked as a quest paper', daily.papers.every((p) => setFor(p).questPaper === true))
   ok('every set is untimed and resumable', daily.papers.every((p) => setFor(p).homeworkMode === true))
   ok('every set is dated', daily.papers.every((p) => setFor(p).questDay === '2026-11-03'))
-  eq('every set has six questions', daily.papers.map((p) => setFor(p).questions.length), [6, 6, 6, 6, 6, 6])
+  eq('every set has six questions', daily.papers.map((p) => setFor(p).questions.length), [6, 6, 6, 6])
   ok('every question is multiple choice',
     daily.papers.every((p) => setFor(p).questions.every((q) => q.type === 'multiple-choice')))
   ok('every question carries the passage',
@@ -339,12 +349,11 @@ const run = async (behaviour) => {
     daily.papers.every((p) => !QL.passageFitsBand(banked(p).text, p.band)),
     daily.papers.map((p) => `${p.band}:${QL.passageFitsBand(banked(p).text, p.band)}`).join(' | '))
 
-  // Web search is for the news slot and nowhere else: a book extract needs no
-  // search, and a search on every call is a bill nobody asked for.
+  // Web search was only ever for the news slot, and the night no longer
+  // writes news. So a night should now search the web not at all - a search
+  // here would be a bill for a genre nobody is generating.
   const searching = claude.log.filter((c) => c.tools.length)
-  eq('only the news calls use web search', searching.length, 2)
-  ok('the search tool is the current one', searching.every((c) => c.tools[0] === 'web_search_20260209'),
-    JSON.stringify(searching.map((c) => c.tools)))
+  eq('a night searches the web not at all', searching.length, 0)
 
   ok('books were fetched, not imagined', fetches >= 4, `${fetches} fetches`)
 }
@@ -356,7 +365,7 @@ const run = async (behaviour) => {
   // A second night reads the index the first night wrote, so the chapters
   // already used must not come back.
   const index = await job.readIndex()
-  ok('the second night sees the first night in the index', index.count === 6, `count ${index.count}`)
+  ok('the second night sees the first night in the index', index.count === 4, `count ${index.count}`)
 
   // Only the bank, not the day document beside it in the same fake store.
   const bankRows = [...db.store.entries()]
@@ -381,8 +390,11 @@ const run = async (behaviour) => {
   eq('an unsuitable night sets nothing', report.set, 0)
   eq('nothing unsuitable is banked', [...db.store.keys()].filter((k) => k.startsWith('readingQuests/')).length, 0)
   ok('no day document is written', !db.store.get('dailyQuest/2026-11-03'))
-  ok('every slot says why it failed', report.missed.length === 6
-    && report.missed.every((m) => m.why.join(' ').includes('unsuitable')),
+  ok('every slot says why it failed', report.missed.length === 6,
+    JSON.stringify(report.missed.map((m) => m.slot)))
+  ok('the generated slots blame the suitability check',
+    report.missed.filter((m) => QL.isGenerated(m.slot.split('/')[0]))
+      .every((m) => m.why.join(' ').includes('unsuitable')),
     JSON.stringify(report.missed.slice(0, 1)))
 }
 
@@ -394,7 +406,7 @@ const run = async (behaviour) => {
   // treated as answerable without the passage and dropped. Eight questions
   // with answers cycling through four positions leaves six, which is exactly
   // the margin the job generates for.
-  eq('a night still completes when a question is dropped', report.set, 6)
+  eq('a night still completes when a question is dropped', report.set, 4)
   const dropped = report.made.flatMap((m) => m.dropped || [])
   ok('the dropped questions are reported', dropped.some((d) => /answerable without the passage/.test(d)),
     JSON.stringify(dropped.slice(0, 2)))
@@ -470,7 +482,7 @@ const run = async (behaviour) => {
 // expensive to discard because the first round of questions came back short.
 {
   const { report } = await run({ fewQuestions: true })
-  eq('three questions becomes a paper after a top-up', report.set, 6)
+  eq('three questions becomes a paper after a top-up', report.set, 4)
   const notes = report.made.flatMap((m) => m.dropped || []).join(' ')
   ok('the top-up is recorded', /topping up: 3 kept/.test(notes), notes.slice(0, 200))
 }
@@ -479,7 +491,7 @@ const run = async (behaviour) => {
 // question of a required type, and a perfectly good passage dies for it.
 {
   const { report } = await run({ withhold: 'inference' })
-  eq('a missing required type is asked for again, not fatal', report.set, 6)
+  eq('a missing required type is asked for again, not fatal', report.set, 4)
   const notes = report.made.flatMap((m) => m.dropped || []).join(' ')
   ok('the missing type is named', /missing inference/.test(notes), notes.slice(0, 200))
 }
@@ -490,7 +502,7 @@ const run = async (behaviour) => {
   const { report } = await run({
     firstRoundTypes: ['gist', 'gist', 'vocabulary', 'vocabulary', 'purpose', 'detail'],
   })
-  eq('a full paper missing a required type is still set', report.set, 6)
+  eq('a full paper missing a required type is still set', report.set, 4)
   const notes = report.made.flatMap((m) => m.dropped || []).join(' ')
   ok('room was made for the inference question by dropping a spare one',
     /made room for a inference question by dropping a (gist|vocabulary|purpose) one/.test(notes),
@@ -508,7 +520,7 @@ const run = async (behaviour) => {
     firstRoundTypes: ['gist', 'detail', 'detail', 'detail', 'inference', 'inference'],
   }
   const { report } = await run(behaviour)
-  eq('a paper with no vocabulary or purpose question is set', report.set, 6)
+  eq('a paper with no vocabulary or purpose question is set', report.set, 4)
   eq('and nothing was topped up to get there', behaviour.topUps, undefined)
 }
 
@@ -517,11 +529,13 @@ const run = async (behaviour) => {
 {
   const { report } = await run({ fewQuestions: true, topUpFails: true })
   eq('three questions is not a paper when the top-up fails too', report.set, 0)
-  ok('the shortfall is named', report.missed.every((m) => m.why.join(' ').includes('questions, want 6')),
+  const shortfall = report.missed.filter((m) => QL.isGenerated(m.slot.split('/')[0]))
+  ok('the shortfall is named', shortfall.length > 0
+    && shortfall.every((m) => m.why.join(' ').includes('questions, want 6')),
     JSON.stringify(report.missed.slice(0, 1)))
   ok('the top-up is recorded as tried',
-    report.missed.every((m) => m.why.join(' ').includes('topping up')),
-    JSON.stringify(report.missed.slice(0, 1)))
+    shortfall.every((m) => m.why.join(' ').includes('topping up')),
+    JSON.stringify(shortfall.slice(0, 1)))
 }
 
 // --- the reply is JSON, dressed up ---------------------------------------
@@ -570,21 +584,29 @@ const run = async (behaviour) => {
 {
   const { report } = await run({ badQuestionJson: true })
   eq('a reply that is not JSON sets nothing', report.set, 0)
-  ok('it says no questions came back', report.missed.every((m) => m.why.join(' ').includes('no questions came back')),
+  ok('it says no questions came back',
+    report.missed.filter((m) => QL.isGenerated(m.slot.split('/')[0]))
+      .every((m) => m.why.join(' ').includes('no questions came back')),
     JSON.stringify(report.missed.slice(0, 1)))
 }
 
-// --- a news report with no sources --------------------------------------
+// --- news comes from the bank or not at all ------------------------------
 
+// The change this suite exists to pin down. The generator used to write news
+// and could not: a report has to be true, which means reading several live
+// sources and agreeing the facts between them, and what came back was an
+// index page and an honest refusal. So the night no longer asks. A news slot
+// is filled by a paper a teacher banked, or it is missed and says so.
 {
-  const { report, db } = await run({ newsNoSources: true })
-  // The book slots are unaffected, so the night still sets four.
-  eq('the book slots still fill', report.set, 4)
+  const { report, db, claude } = await run()
+  eq('no news paper is set when the bank holds none', report.set, 4)
   const daily = db.store.get('dailyQuest/2026-11-03')
-  ok('no news paper is set', daily.papers.every((p) => p.genre !== 'news'))
-  ok('the news slots say why', report.missed.length === 2
-    && report.missed.every((m) => m.why.join(' ').includes('cited no sources')),
-    JSON.stringify(report.missed))
+  ok('and none is on the day', daily.papers.every((p) => p.genre !== 'news'))
+  ok('nothing was banked for news either',
+    [...db.store.values()].every((v) => v.genre !== 'news'))
+  ok('and no news report was paid for',
+    claude.log.every((c) => !/news|headline/i.test(c.prompt)),
+    JSON.stringify(claude.log.filter((c) => /news|headline/i.test(c.prompt)).map((c) => c.prompt.slice(0, 60))))
 }
 
 // --- the bank covers a slot that fails ----------------------------------
@@ -595,24 +617,24 @@ const run = async (behaviour) => {
   const good = questJob.make({ db, callClaude: fakeClaude().call })
   await good.runNight('2026-11-03')
   const banked = [...db.store.keys()].filter((k) => k.startsWith('readingQuests/')).length
-  eq('the bank is stocked by the first night', banked, 6)
+  eq('the bank is stocked by the first night', banked, 4)
 
   // Then a night where nothing can be generated at all.
   const bad = questJob.make({ db, callClaude: fakeClaude({ badQuestionJson: true }).call })
   const report = await bad.runNight('2026-11-04')
 
-  ok('a failed night falls back to the bank', report.set === 6, `set ${report.set}`)
-  eq('every slot was reused rather than made', report.reused.length, 6)
+  ok('a failed night falls back to the bank', report.set === 4, `set ${report.set}`)
+  eq('every generated slot was reused rather than made', report.reused.length, 4)
   const daily = db.store.get('dailyQuest/2026-11-04')
-  eq('the second day is set from the bank', daily.papers.length, 6)
-  eq('no paper is set twice in one day', new Set(daily.papers.map((p) => p.id)).size, 6)
+  eq('the second day is set from the bank', daily.papers.length, 4)
+  eq('no paper is set twice in one day', new Set(daily.papers.map((p) => p.id)).size, 4)
   const reset = [...db.store.values()].filter((p) => p.timesSet === 2).length
-  eq('a reused paper records being set again', reset, 6)
+  eq('a reused paper records being set again', reset, 4)
 
   // A reused paper lands on the quiz set it already had, because the attempts
   // sat against it and the teacher's edits are both keyed to that id.
   eq('reuse writes no second set',
-    [...db.store.keys()].filter((k) => k.startsWith('quizSets/')).length, 6)
+    [...db.store.keys()].filter((k) => k.startsWith('quizSets/')).length, 4)
   ok('a reused set is dated to the day it is set again',
     daily.papers.every((p) => db.store.get(`quizSets/${p.quizSetId}`).questDay === '2026-11-04'))
 }
@@ -666,7 +688,7 @@ const run = async (behaviour) => {
 
   const after = db.store.get('dailyQuest/2026-11-04')
   ok('the pulled paper is gone from the day', after.papers.every((p) => p.id !== victim.id))
-  eq('the day still holds six papers', after.papers.length, 6)
+  eq('the day still holds four papers', after.papers.length, 4)
   ok('it was replaced rather than left short', !!out.replacedWith, JSON.stringify(out))
 
   // Marked, not deleted: the bank is the record of what was made.
@@ -975,6 +997,25 @@ function writtenQuestions() {
   eq('and no day yet', set.questDay, '')
 }
 
+// A news paper a teacher banked fills the slot it was written for, and the
+// night generates only the four it still writes.
+{
+  const db = fakeDb()
+  const claude = fakeClaude()
+  const job = questJob.make({ db, callClaude: claude.call })
+  const made = await job.paperFromPassage(TEACHER_PASSAGE)
+  ok('the fixture news paper is sound', !!made.paper, JSON.stringify(made.why))
+  await job.bankPaper(made.paper)
+
+  const report = await job.runNight('2026-11-03')
+  eq('the teacher\'s news paper fills its slot, and the rest are generated', report.set, 5)
+  ok('the news slot is reported as the teacher\'s',
+    report.made.some((m) => m.teacher && m.slot === 'news/y6'),
+    JSON.stringify(report.made.map((m) => `${m.slot}${m.teacher ? ' (teacher)' : ''}`)))
+  eq('the band with no teacher paper is still missed',
+    report.missed.map((m) => m.slot), ['news/y9'])
+}
+
 // --- a night spends what the bank holds -----------------------------------
 
 {
@@ -986,7 +1027,7 @@ function writtenQuestions() {
   const before = db.store.get(`readingQuests/${made.paper.id}`)
   const report = await job.runNight('2026-11-10')
 
-  eq('the night still sets six', report.set, 6)
+  eq('the night sets the four it writes and the one it was given', report.set, 5)
   const mine = report.made.find((m) => m.teacher)
   ok('and one of them is the teacher\'s', !!mine, JSON.stringify(report.made.map((m) => m.slot)))
   eq('in the slot it was written for', mine?.slot, 'news/y6')
@@ -1004,7 +1045,7 @@ function writtenQuestions() {
 
   const daily = db.store.get('dailyQuest/2026-11-10')
   ok('it is on the day', daily.papers.some((p) => p.id === made.paper.id))
-  eq('and only five were generated', report.made.filter((m) => !m.teacher).length, 5)
+  eq('and only four were generated', report.made.filter((m) => !m.teacher).length, 4)
 }
 
 // Used once, never again by itself. The bank's ordinary reuse can still pick
@@ -1133,9 +1174,9 @@ const withBanked = async (over = {}) => {
     daily.papers.some((p) => p.id === paper.id), JSON.stringify(daily.papers.map((p) => p.id)))
   ok('and it is still marked as placed by hand',
     daily.papers.find((p) => p.id === paper.id).scheduled === true)
-  eq('the night fills the other five slots around it', report.set, 6)
-  eq('and generates five rather than six',
-    report.made.filter((m) => !m.scheduled).length, 5)
+  eq('the night fills the other four slots around it', report.set, 5)
+  eq('and generates four rather than five',
+    report.made.filter((m) => !m.scheduled).length, 4)
   ok('the placed one is reported as the teacher\'s',
     report.made.some((m) => m.scheduled && m.slot === 'news/y6'))
 
