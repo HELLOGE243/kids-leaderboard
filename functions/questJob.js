@@ -25,30 +25,6 @@ const QUIZ_SETS = 'quizSets'
 const DAILY_QUEST = 'dailyQuest'
 const QUEST_MODEL = 'claude-sonnet-5-5'
 
-/**
- * The model that stands in for a reader who has not read the passage.
- *
- * Deliberately not QUEST_MODEL. The giveaway gate asks "could this be
- * answered without reading?", and it answers that by having a model try.
- * Asked of Sonnet, with all four options in front of it, the answer is
- * almost always yes - not because the question tests general knowledge but
- * because the intended answer of a sound comprehension question is the most
- * reasonable-sounding of the four, and a strong model picks it by
- * elimination. In December that rejected thirty-two questions out of
- * thirty-two, including detail questions about a specific page of Jane Eyre
- * that nothing could know from general knowledge.
- *
- * So the gate asks the lightest model instead. What is wanted is the
- * judgement of something closer to a child who has not done the reading,
- * and a question a small model can still answer cold is a question that was
- * never about the passage.
- *
- * This is calibration by proxy and it will drift as models improve. The
- * guard against that is the stem in the drop reason below: when the gate
- * starts refusing good questions again, the log says which ones.
- */
-const GIVEAWAY_MODEL = 'claude-haiku-5-5'
-
 /** Australian copyright is life plus seventy, and this school is in Sydney. */
 const CLEAR_BEFORE = () => new Date().getFullYear() - 70
 
@@ -68,15 +44,6 @@ const QUESTIONS_ASKED = 8
 
 /** How many different books to try before giving a slot up. */
 const SOURCE_ATTEMPTS = 4
-
-/**
- * How many giveaway checks run at once within one paper.
- *
- * Six slots are already running in parallel, so this is multiplied by six
- * before it reaches the API. Four is twenty-four in flight, which is quick
- * without being a burst worth throttling.
- */
-const GIVEAWAY_AT_ONCE = 4
 
 /**
  * What the news slot may not be about.
@@ -118,29 +85,6 @@ function make(deps) {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Australia/Sydney', year: 'numeric', month: '2-digit', day: '2-digit',
     }).format(now)
-  }
-
-  /**
-   * Maps over a list with at most `limit` promises in flight.
-   *
-   * The giveaway check is one model call per question and the questions do
-   * not depend on each other, so running them in turn was costing about
-   * half a minute a paper for nothing. Six slots run at once, though, so
-   * letting every question go at once would put forty-eight requests in
-   * flight and earn a rate limit instead of a speed-up.
-   */
-  async function mapLimit(items, limit, fn) {
-    const out = new Array(items.length)
-    let next = 0
-    const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-      for (;;) {
-        const i = next++
-        if (i >= items.length) return
-        out[i] = await fn(items[i], i)
-      }
-    })
-    await Promise.all(workers)
-    return out
   }
 
   /**
@@ -469,31 +413,71 @@ function make(deps) {
       QL.stripHtml(paper.text),
       '--- end of passage ---',
       '',
-      `Write ${wanted} multiple-choice questions about it, in the style of a`,
-      'Cambridge English proficiency reading paper. Cover these types, in about',
-      'this proportion:',
+      `Write ${wanted} multiple-choice questions about it, in the style of the`,
+      'NSW Opportunity Class and Selective High School reading papers. Cover',
+      'these types, in about this proportion:',
       plan,
       topUp
-        // A top-up round is asked because the first questions of these
-        // types were answerable without the passage. Saying so is the only
-        // thing that makes the second attempt differ from the first.
-        ? 'The earlier attempts at these types could be answered without reading'
-          + ' the passage. Anchor each of these in a specific sentence.'
+        // A top-up round is asked because the first attempt came back short
+        // or missing a type it must have. Saying which, so the second attempt
+        // differs from the first by more than being a second attempt.
+        ? 'An earlier attempt was short of these types. Write fresh ones -'
+          + ' different sentences of the passage, not the same questions reworded.'
           + (wanted > onlyTypes.length * 2
             ? ` Write more of any of those types beyond the first two of each, to make ${wanted} in all.`
             : '')
         : `and two more of any of those types, to make ${wanted}.`,
       '',
-      'Rules, all of which matter:',
-      '- Every question must be answerable ONLY by reading this passage. If a',
-      '  reader could get it right from general knowledge, it is a bad question.',
-      '- Four options. Exactly one correct. The three wrong ones must be',
-      '  plausible to somebody who read carelessly, not obviously silly.',
-      '- Keep all four options about the same length.',
-      '- No "all of the above" or "none of the above".',
-      '- A vocabulary question must ask about a word whose meaning in THIS',
-      '  passage is not its most common meaning.',
-      '- The explanation must say which part of the passage settles it.',
+      'How those papers are written. This is the whole of the brief:',
+      '',
+      '- The four options are grammatically parallel: they all complete the',
+      '  stem the same way, or they all open with the same kind of phrase.',
+      '  Keep them close in length, and keep them short - under about twelve',
+      '  words each.',
+      '- All four must sound possible to a reader who went through the passage',
+      '  once, quickly. Build a wrong option by changing the right one as',
+      '  little as you can: swap who did it, swap when it happened, change how',
+      '  strong a feeling is, or offer a reading the passage very nearly',
+      '  supports.',
+      '- The passage must settle the answer: a reader should be able to point',
+      '  at the words that decide it. It does not matter whether a well-read',
+      '  adult could also arrive at it by judgement - that is true of real',
+      '  exam questions too, and is not a fault.',
+      '- The stem is short and says where to look. "In the second paragraph",',
+      '  "According to the last paragraph", "What does the writer say about".',
+      '- Never quote a long stretch of the passage in the stem. Quote a phrase',
+      '  if the question is about that phrase, and nothing more.',
+      '- No "all of the above", no "none of the above", and do not open more',
+      '  than one stem with "According to the passage".',
+      '- A vocabulary question asks what a word or phrase is doing in THIS',
+      '  passage: the work it does, or a meaning that is not its commonest.',
+      '- The explanation says which part of the passage settles it.',
+      '',
+      'Five questions from real papers, for shape. Match this, not the',
+      'subject matter:',
+      '',
+      '  The phrase "For that matter" is used to',
+      '    introduce a contrast. / intensify a positive description. /',
+      '    widen out a criticism. / give a reason for particular behaviour.',
+      '',
+      '  What are we told about Buck and the female dog, Skeet?',
+      '    Skeet was initially wary of approaching Buck. / Buck was initially',
+      '    irritated by Skeet. / Buck eventually appreciated Skeet\'s',
+      '    affection. / Skeet eventually tired of Buck.',
+      '',
+      '  In comparison with Skeet\'s, the expression of Buck\'s love for',
+      '  Thornton was',
+      '    more impulsive. / less complicated. / more erratic. / less needy.',
+      '',
+      '  According to the last paragraph, Buck was haunted by the thought that',
+      '    his captors would return to claim him. / he might never see the',
+      '    wild again. / he would lose his way in this new land. / his present',
+      '    owner would disappear from his life.',
+      '',
+      '  What does the writer say about the stare a dog gives its owner?',
+      '    It is entirely genuine and earnest. / It is something that parents',
+      '    will understand. / It is motivated by a desire for food. / It is',
+      '    shared in the animal kingdom only by cats.',
       '',
       'Reply with JSON only, an array:',
       '[{"type": "gist", "question": "...", "options": ["a","b","c","d"],',
@@ -504,74 +488,6 @@ function make(deps) {
     const parsed = firstJson(reply, '[', ']',
       (v) => v.every((q) => q && q.question && Array.isArray(q.options)))
     return Array.isArray(parsed) ? parsed : []
-  }
-
-  /**
-   * How many times a question must be guessed right before it is binned.
-   *
-   * One trial was wrong, and wrong in a way that showed in production: the
-   * logs ran twenty-odd consecutive rejections a slot, almost all of them
-   * inference questions, against a design expectation of a fifth. The maths
-   * is the reason. Four options means a model that has not read the passage
-   * is right one time in four BY CHANCE, so a single trial discards a
-   * perfect question 25% of the time - and it bites hardest on exactly the
-   * questions worth keeping, because a good inference question is one whose
-   * intended answer is the most reasonable-sounding of the four.
-   *
-   * Three independent trials, all of which must land, take that false
-   * rejection rate from 25% to about 1.6%. A real giveaway - one the model
-   * knows the answer to - still fails all three.
-   */
-  const GIVEAWAY_TRIALS = 3
-
-  /**
-   * Whether a question can be answered without the passage.
-   *
-   * The fatal flaw in a comprehension question is that it tests general
-   * knowledge wearing a passage as a disguise. So each one is put to a model
-   * with the passage withheld: if it comes back right every time, the
-   * question was never about the reading.
-   *
-   * The trials stop at the first wrong guess, because one wrong guess already
-   * settles it - the question is kept. That is also why three trials cost
-   * well under three calls: a sound question is expected to be guessed wrong
-   * on the first trial three times out of four, so the average is about 1.3
-   * calls, and only a genuine giveaway pays for all three.
-   */
-  async function answerableWithoutReading(q) {
-    const prompt = [
-      'A reading comprehension question, without the passage it belongs to.',
-      'Guess the answer from general knowledge and common sense.',
-      '',
-      q.question,
-      ...q.options.map((o, i) => `${'ABCD'[i]}. ${o}`),
-      '',
-      'Reply with one letter and nothing else.',
-    ].join('\n')
-    try {
-      for (let trial = 0; trial < GIVEAWAY_TRIALS; trial++) {
-        const reply = await ask({
-          // Overrides askFull's default, which spreads the body over it.
-          model: GIVEAWAY_MODEL,
-          max_tokens: 512,
-          // No effort setting here, unlike every other call in this file. It
-          // was set to 'low' to keep a one-letter answer cheap, and the
-          // lightest model is already cheap; a parameter a model might not
-          // accept would throw, and a throw in this gate keeps the question -
-          // so the failure would be a gate that silently passes everything.
-          messages: [{ role: 'user', content: prompt }],
-        })
-        const letter = (/\b([ABCD])\b/.exec(String(reply).toUpperCase()) || [])[1]
-        // No letter at all is not a correct guess, so the question survives.
-        if (!letter || 'ABCD'.indexOf(letter) !== q.correct) return false
-      }
-      return true
-    } catch (e) {
-      // A failed check must not become a free pass: better to keep the
-      // question than to lose a night, but say so in the log.
-      console.warn('quest: giveaway check failed, keeping the question:', e.message)
-      return false
-    }
   }
 
   /** Whether a finished piece belongs in front of a ten-year-old. */
@@ -643,68 +559,47 @@ function make(deps) {
     // pick the right letter", so the same question rotated differently is a
     // different question to this gate, and a cached answer from the other
     // rotation would be read off the wrong one.
-    const verdicts = new Map()
-    const giveaway = async (q) => {
-      const key = `${QL.questionStem(q.question)}|${q.correct}`
-      if (!verdicts.has(key)) verdicts.set(key, await answerableWithoutReading(q))
-      return verdicts.get(key)
-    }
-
     /**
-     * Puts a batch of questions past both gates, keeping what survives.
+     * Keeps what survives the structural check, in order.
      *
-     * Two passes rather than one. The structural check is free and has to run
-     * in order, because it is what decides that two questions ask the same
-     * thing. The giveaway check is a model call each and the questions are
-     * independent, so those go together.
+     * In order because that check is what decides two questions ask the same
+     * thing, and that is a judgement about what came before.
+     *
+     * There used to be a second gate here, and removing it is the point of
+     * this shape. It put every question to a model with the passage withheld
+     * and threw the question away if the model answered it - which sounds
+     * like the right test and is not one. A question can be worth asking and
+     * still be guessable: the whole of the OC and selective papers is
+     * questions whose options are all plausible, where a well-read adult will
+     * often pick the intended answer by judgement alone. Asked of a strong
+     * model it refused thirty-two questions out of thirty-two, including
+     * detail questions about a specific page of Jane Eyre. The bar it was
+     * reaching for belongs in the writing, not in a gate after it, so it is
+     * stated in the prompt and the gate is gone.
      */
-    const sift = async (batch) => {
+    const sift = (batch) => {
       const candidates = []
-      // Within this batch only: a near-duplicate is dropped before it costs a
-      // call, but a question the giveaway gate later refuses must not have
-      // taken a stem with it, so `seen` is only added to on the way in.
+      // Within this batch only, so a question dropped further down cannot
+      // have taken a stem with it on the way past.
       const local = new Set(seen)
       for (const q of batch) {
         const bad = QL.questionStructurallyOk(q, local)
         if (bad) { why.push(`dropped a ${q && q.type} question: ${bad}`); continue }
         local.add(QL.questionStem(q.question))
-        // Rotated BEFORE the gate sees it, rather than on the way into `kept`.
-        //
-        // The example in the generator's own prompt shows "correct": 0, and a
-        // model follows the example it is given - so questions arrived with
-        // the answer bunched in A. The checking model has its own lean towards
-        // the first option, and the two together made it land on the right
-        // letter far more often than guessing would, which this gate can only
-        // read as "answerable without the passage". It was throwing away about
-        // three quarters of what was written where a fifth was expected, and
-        // the position was doing a good deal of that work.
-        //
-        // Rotating first means the gate judges the question rather than where
-        // the answer happened to sit. The spread across the bank is unchanged
-        // - that is what the rotation was always for - it just happens one
-        // step earlier.
+        // The answer is moved to a position taken in turn, so a child
+        // pressing the same button every time scores a quarter. The model
+        // writes nearly every answer at A, because the example in its own
+        // prompt shows "correct": 0 and a model follows the example it is
+        // given.
         candidates.push({ ...q, ...QL.rotateAnswerTo(q, rotations++ % 4) })
       }
-
-      const given = await mapLimit(candidates, GIVEAWAY_AT_ONCE, giveaway)
 
       for (let i = 0; i < candidates.length; i++) {
         if (kept.length >= QUESTIONS_WANTED) break
         const q = candidates[i]
         const stem = QL.questionStem(q.question)
         if (seen.has(stem)) continue
-        if (given[i]) {
-          // The stem, not just the type. "dropped a detail question" told us
-          // nothing we could act on: the whole of the December diagnosis was
-          // blocked on not being able to read the questions the gate threw
-          // away, and a reason nobody can check is a reason nobody can fix.
-          why.push(`dropped a ${q.type} question: answerable without the passage`
-            + ` - "${String(q.question).trim().slice(0, 80)}"`)
-          continue
-        }
         seen.add(stem)
-        // Already rotated on the way in, so what the gate judged is exactly
-        // what the student sits.
         kept.push({
           type: q.type,
           question: q.question.trim(),
@@ -715,7 +610,7 @@ function make(deps) {
       }
     }
 
-    await sift(written)
+    sift(written)
 
     // A passage that has been downloaded, measured and passed as suitable is
     // too expensive to throw away because the giveaway gate happened to take
@@ -760,12 +655,12 @@ function make(deps) {
               why.push(`made room for a ${type} question by dropping a ${kept[spare].type} one`)
               kept.splice(spare, 1)
             }
-            await sift([q])
+            sift([q])
           }
         }
 
         // Then anything still unused fills whatever space is left.
-        await sift(batch)
+        sift(batch)
       } catch (e) {
         why.push(`the top-up round failed: ${e.message || e}`)
       }
@@ -1523,15 +1418,12 @@ function make(deps) {
     freshTeacherPaper,
     UNSET_DAY,
     BANK_POOL,
-    GIVEAWAY_MODEL,
     readIndex,
     candidateWorks,
     passageFromBooks,
     newsPiece,
     writeQuestions,
-    answerableWithoutReading,
     suitableForSchool,
-    GIVEAWAY_TRIALS,
     QUEST_BANK,
     DAILY_QUEST,
     QUIZ_SETS,

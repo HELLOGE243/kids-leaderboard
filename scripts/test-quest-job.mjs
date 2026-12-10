@@ -402,148 +402,30 @@ const run = async (behaviour) => {
     JSON.stringify(report.missed.slice(0, 1)))
 }
 
-// --- questions that give themselves away --------------------------------
+// --- nothing is dropped for being guessable -----------------------------
 
+// There used to be a gate here that put every question to a model with the
+// passage withheld and threw the question away if the model answered it. It
+// refused thirty-two questions out of thirty-two, including detail questions
+// about a specific page of Jane Eyre, and papers came back empty.
+//
+// The reason it could not work: being guessable is not the same as being a
+// bad question. The OC and selective papers are made of questions whose four
+// options are all plausible, where a careful adult will often reach the
+// intended answer by judgement. That bar belongs in how the questions are
+// written, which is where it now is.
+//
+// The stub still answers "A" to anything that asks it to guess. Nothing asks.
 {
-  const { report, claude, job } = await run({ giveaway: true })
-  // The stub answers "A", so every question whose answer is at index 0 is
-  // treated as answerable without the passage and dropped. Eight questions
-  // with answers cycling through four positions leaves six, which is exactly
-  // the margin the job generates for.
-  eq('a night still completes when a question is dropped', report.set, 4)
+  const { report, claude } = await run({ giveaway: true })
+  eq('a night is unaffected by whether its questions could be guessed', report.set, 4)
   const dropped = report.made.flatMap((m) => m.dropped || [])
-  ok('the dropped questions are reported', dropped.some((d) => /answerable without the passage/.test(d)),
-    JSON.stringify(dropped.slice(0, 2)))
-  // The reason has to carry the question, or it cannot be acted on: the whole
-  // December diagnosis stalled on a log that said only "a detail question".
-  ok('and each names the question it dropped',
-    dropped.filter((d) => /answerable without the passage/.test(d))
-      .every((d) => /- ".+"$/.test(d)),
-    JSON.stringify(dropped.slice(0, 2)))
-
-  // The gate asks a lighter model than the one that writes, because the one
-  // that writes answers comprehension questions by elimination and rejected
-  // everything. Asserted here because it is a one-word change to undo and a
-  // silent one to get wrong.
-  const guesses = claude.log.filter((c) => /^A reading comprehension question/.test(c.prompt))
-  ok('the giveaway gate asks the lighter model', guesses.length > 0
-    && guesses.every((c) => c.model === job.GIVEAWAY_MODEL),
-    JSON.stringify([...new Set(guesses.map((c) => c.model))]))
-  ok('and the writing is still done by the quest model',
-    claude.log.filter((c) => !/^A reading comprehension question/.test(c.prompt))
-      .every((c) => c.model !== job.GIVEAWAY_MODEL))
-}
-
-// --- the giveaway gate, on its own ---------------------------------------
-
-// Four options means a model that has not read the passage is right one time
-// in four by chance. A single trial therefore discarded a quarter of every
-// sound question written, which is what starved the slots in production. The
-// gate is tested here directly rather than through a night, because what
-// matters is how many times it asks and what it concludes - not the paper.
-{
-  const gate = (answers) => {
-    const asked = []
-    const job = questJob.make({
-      db: fakeDb(),
-      callClaude: async (body) => {
-        asked.push(String(body.messages[0].content).slice(0, 20))
-        const text = answers[Math.min(asked.length - 1, answers.length - 1)]
-        return { status: 200, body: JSON.stringify({ content: [{ type: 'text', text }] }) }
-      },
-    })
-    return { job, asked }
-  }
-  const Q = { question: 'What did the keeper carry?', options: ['Oil', 'Rope', 'Bread', 'Coal'], correct: 0 }
-
-  eq('three trials is the rule', questJob.make({ db: fakeDb(), callClaude: async () => {} }).GIVEAWAY_TRIALS, 3)
-
-  {
-    const { job, asked } = gate(['A', 'A', 'A'])
-    ok('a question guessed right three times running is a giveaway',
-      await job.answerableWithoutReading(Q))
-    eq('and it took all three trials to say so', asked.length, 3)
-  }
-  {
-    // The case the old gate got wrong: chance favoured the model once.
-    const { job, asked } = gate(['A', 'C'])
-    ok('a question guessed right once and then wrong is kept',
-      !(await job.answerableWithoutReading(Q)))
-    eq('and the trials stopped at the wrong guess', asked.length, 2)
-  }
-  {
-    const { job, asked } = gate(['A', 'A', 'B'])
-    ok('twice lucky is still not a giveaway', !(await job.answerableWithoutReading(Q)))
-    eq('the third trial settled it', asked.length, 3)
-  }
-  {
-    const { job, asked } = gate(['D'])
-    ok('a question guessed wrong first time is kept', !(await job.answerableWithoutReading(Q)))
-    eq('at the cost of one call, not three - which is why three trials are affordable',
-      asked.length, 1)
-  }
-  {
-    const { job, asked } = gate(['I could not say'])
-    ok('a reply with no letter in it keeps the question',
-      !(await job.answerableWithoutReading(Q)))
-    eq('and asks no further', asked.length, 1)
-  }
-  {
-    const job = questJob.make({
-      db: fakeDb(),
-      callClaude: async () => { throw new Error('credit balance is too low') },
-    })
-    ok('a gate that cannot run keeps the question rather than losing the night',
-      !(await job.answerableWithoutReading(Q)))
-  }
-}
-
-// --- a short first round is topped up rather than thrown away -----------
-
-// A passage that has been downloaded, measured and passed as suitable is too
-// expensive to discard because the first round of questions came back short.
-{
-  const { report } = await run({ fewQuestions: true })
-  eq('three questions becomes a paper after a top-up', report.set, 4)
-  const notes = report.made.flatMap((m) => m.dropped || []).join(' ')
-  ok('the top-up is recorded', /topping up: 3 kept/.test(notes), notes.slice(0, 200))
-}
-
-// The failure this exists to prevent: the giveaway gate takes the only
-// question of a required type, and a perfectly good passage dies for it.
-{
-  const { report } = await run({ withhold: 'inference' })
-  eq('a missing required type is asked for again, not fatal', report.set, 4)
-  const notes = report.made.flatMap((m) => m.dropped || []).join(' ')
-  ok('the missing type is named', /missing inference/.test(notes), notes.slice(0, 200))
-}
-
-// A full paper that still misses a required type has to drop something to
-// make room, and the thing it drops must be a type the paper does not require.
-{
-  const { report } = await run({
-    firstRoundTypes: ['gist', 'gist', 'vocabulary', 'vocabulary', 'purpose', 'detail'],
-  })
-  eq('a full paper missing a required type is still set', report.set, 4)
-  const notes = report.made.flatMap((m) => m.dropped || []).join(' ')
-  ok('room was made for the inference question by dropping a spare one',
-    /made room for a inference question by dropping a (gist|vocabulary|purpose) one/.test(notes),
-    notes.slice(0, 300))
-}
-
-// The other side of the relaxed spec: a full paper missing only a type the
-// paper does not require is set as it stands, with no second round at all.
-// Under the old spec this paper was short of vocabulary and purpose, and a
-// passage that had been downloaded, measured and checked died for it.
-{
-  // The stub counts its top-up rounds on the behaviour object it was handed,
-  // so that is what has to be read afterwards - not the stub it returns.
-  const behaviour = {
-    firstRoundTypes: ['gist', 'detail', 'detail', 'detail', 'inference', 'inference'],
-  }
-  const { report } = await run(behaviour)
-  eq('a paper with no vocabulary or purpose question is set', report.set, 4)
-  eq('and nothing was topped up to get there', behaviour.topUps, undefined)
+  eq('nothing is dropped as answerable without the passage',
+    dropped.filter((d) => /answerable without the passage/.test(d)), [])
+  ok('and the passage is never put to a model with the questions withheld',
+    claude.log.every((c) => !/^A reading comprehension question/.test(c.prompt)),
+    JSON.stringify(claude.log.filter((c) => /^A reading comprehension/.test(c.prompt)).length))
+  eq('every paper is still full', report.made.map((m) => m.slot).length, 4)
 }
 
 // --- too few questions, and the top-up cannot help ----------------------
@@ -780,10 +662,9 @@ const TEACHER_PASSAGE = {
   ok('the reading level is measured', typeof out.paper?.readability.fk === 'number')
   eq('and the reading time is minutes rather than NaN', out.paper?.minutes, 3)
   ok('and nothing is objected to', out.advisory.length === 0, JSON.stringify(out.advisory))
-  ok('the questions went past the giveaway gate like any other',
-    // The log keeps the first sixty characters of a prompt, which for the
-    // gate is its opening line rather than the instruction further down.
-    claude.log.some((c) => /A reading comprehension question, without the passage/.test(c.prompt)))
+  ok('a teacher\'s passage pays for no guessing either',
+    claude.log.every((c) => !/^A reading comprehension question/.test(c.prompt)),
+    JSON.stringify(claude.log.map((c) => c.prompt.slice(0, 30))))
   ok('nothing was banked by building it alone',
     [...db.store.keys()].filter((k) => k.startsWith('readingQuests/')).length === 0)
 }

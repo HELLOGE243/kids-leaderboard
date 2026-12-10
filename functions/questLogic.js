@@ -237,9 +237,10 @@ const QUESTION_PLAN = ['gist', 'detail', 'detail', 'inference', 'vocabulary', 'p
  * publishable rather than thrown away, and it is deliberately only two.
  *
  * It used to be gist, inference, vocabulary and purpose, and that spec and the
- * giveaway gate could not both be satisfied. The gate asks a model to answer
- * each question with the passage withheld and throws it away if it gets it
- * right - which is exactly the right test for a detail or an inference
+ * giveaway gate could not both be satisfied. That gate has since been removed
+ * - it asked a model to answer each question with the passage withheld and
+ * threw the question away if it got it right, which sounds like the right test
+ * for a detail or an inference
  * question, and close to impossible for the other three. A vocabulary-in-
  * context question asks what a word means, and a model knows what the word
  * means without reading anything; gist and purpose hand most of the answer to
