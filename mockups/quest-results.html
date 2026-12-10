@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quest Results</title>
+<!--
+  MOCKUP. Not wired to anything.
+
+  The reading quest's end screen, in place of the homework player's results
+  report. The homework report answers "how did I do on this paper, question by
+  question" and it answers it well - a question breakdown, a class comparison,
+  a percentile, a sortable table. That is the right screen for a paper a
+  teacher set and will go through in class.
+
+  The quest is a different thing. It is six questions, every day, for the whole
+  school, and nobody is going to go through it in class. So the end screen has
+  one job: tell a child what they got, how that compares, and that it counted
+  for something - in about four seconds, because that is how long they will
+  look at it before pressing on to the next paper.
+
+  Hence three numbers and a curve, and hence the experience bar, which is the
+  part that makes a daily habit feel like it accumulates. Coins already buy
+  things in the shop; XP would buy nothing, which is the point - it is the
+  record of having turned up.
+
+  Numbers here are invented. See the notes at the bottom of the page for what
+  each one would have to come from.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;600;800&family=Outfit:wght@600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg-dark: #1a1a2e;
+    --bg-card: #16213e;
+    --bg-input: #0f3460;
+    --accent: #e94560;
+    --accent-glow: #ff6b81;
+    --coin: #ffd700;
+    --token: #00fff5;
+    --text: #eaeaea;
+    --text-dim: #a0a0b0;
+    --success: #00e676;
+    --warning: #ffab00;
+    --danger: #ff1744;
+    --font-pixel: 'Press Start 2P', monospace;
+    --font-body: 'Inter', 'Segoe UI', Arial, sans-serif;
+    --font-display: 'Outfit', 'Inter', sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 48px;
+    background:
+      radial-gradient(900px 500px at 50% -10%, #243055 0%, transparent 70%),
+      var(--bg-dark);
+    color: var(--text); font-family: var(--font-body);
+    min-height: 100vh;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; }
+
+  /* --- the band across the top: what you just finished ------------------- */
+  .head { text-align: center; margin-bottom: 20px; }
+  .head-kicker {
+    font-family: var(--font-pixel); font-size: 0.6rem; letter-spacing: 1px;
+    color: var(--text-dim); display: block; margin-bottom: 10px;
+  }
+  .head-title {
+    font-family: var(--font-display); font-weight: 800;
+    font-size: clamp(1.3rem, 4vw, 1.9rem); margin: 0; line-height: 1.2;
+  }
+  .head-sub { color: var(--text-dim); font-size: 0.82rem; margin: 6px 0 0; }
+
+  /* --- the experience bar ------------------------------------------------
+     The first thing that moves, and the thing a child comes back for. The
+     level badge sits on the left so the bar reads left-to-right into the
+     next level rather than away from a number. */
+  .xp {
+    background: linear-gradient(180deg, #1d2a4d, var(--bg-card));
+    border: 2px solid #2e3f6b; border-radius: 14px;
+    padding: 16px 18px; margin-bottom: 18px; position: relative; overflow: hidden;
+  }
+  .xp::before {
+    /* A slow sheen, so the panel is not flat while the bar is filling. */
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,0.05) 50%, transparent 70%);
+    transform: translateX(-100%); animation: sheen 2.6s ease-in-out 0.4s;
+  }
+  @keyframes sheen { to { transform: translateX(100%); } }
+
+  .xp-top { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+  .xp-badge {
+    width: 56px; height: 56px; flex: 0 0 56px; border-radius: 12px;
+    display: grid; place-items: center; position: relative;
+    background: linear-gradient(145deg, #2a3a66, #1a2546);
+    border: 2px solid var(--token);
+    box-shadow: 0 0 18px rgba(0,255,245,0.25), inset 0 0 12px rgba(0,255,245,0.08);
+  }
+  .xp-badge-n {
+    font-family: var(--font-pixel); font-size: 1.1rem; color: var(--token);
+    line-height: 1; text-shadow: 0 0 10px rgba(0,255,245,0.6);
+  }
+  .xp-badge-l {
+    position: absolute; bottom: -9px; font-family: var(--font-pixel);
+    font-size: 0.4rem; color: var(--text-dim); background: var(--bg-card);
+    padding: 2px 5px; border-radius: 3px; letter-spacing: 0.5px;
+  }
+  .xp-meta { flex: 1 1 auto; min-width: 0; }
+  .xp-gain {
+    font-family: var(--font-pixel); font-size: 0.78rem; color: var(--token);
+    display: block; margin-bottom: 4px;
+  }
+  .xp-to-next { font-size: 0.74rem; color: var(--text-dim); }
+
+  .xp-track {
+    height: 18px; border-radius: 9px; background: #0d1733;
+    border: 1px solid #2e3f6b; position: relative; overflow: hidden;
+  }
+  .xp-fill-old {
+    position: absolute; inset: 0 auto 0 0; width: 0;
+    background: linear-gradient(90deg, #0b6e6a, #0e8f8a);
+  }
+  /* Starts where the old fill ends, not at zero. The point of the animation
+     is to show the part that was just earned, and a bright bar drawn over the
+     whole thing from the left hides exactly that. */
+  .xp-fill-new {
+    position: absolute; top: 0; bottom: 0; left: 0; width: 0;
+    background: linear-gradient(90deg, var(--token), #7afff9);
+    box-shadow: 0 0 14px rgba(0,255,245,0.55);
+    /* Filled on a transition rather than a keyframe so the width it lands on
+       is the one the script works out, not one baked into the animation. */
+    transition: width 1.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .xp-ticks { position: absolute; inset: 0; display: flex; }
+  .xp-ticks span { flex: 1; border-right: 1px solid rgba(255,255,255,0.06); }
+  .xp-ticks span:last-child { border-right: 0; }
+  .xp-nums {
+    display: flex; justify-content: space-between; margin-top: 6px;
+    font-size: 0.68rem; color: var(--text-dim); font-variant-numeric: tabular-nums;
+  }
+
+  /* --- the three numbers -------------------------------------------------
+     Score, the average it is measured against, and where that puts you.
+     Three panels on a row that becomes a column on a phone. */
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 18px; }
+  .stat {
+    background: var(--bg-card); border: 2px solid #2a3a66; border-radius: 12px;
+    padding: 14px 12px; text-align: center; position: relative;
+  }
+  .stat-label {
+    font-family: var(--font-pixel); font-size: 0.5rem; letter-spacing: 0.5px;
+    color: var(--text-dim); display: block; margin-bottom: 10px;
+  }
+  .stat-val {
+    font-family: var(--font-display); font-weight: 800; line-height: 1;
+    font-size: clamp(1.6rem, 6vw, 2.4rem); font-variant-numeric: tabular-nums;
+  }
+  .stat-val small { font-size: 0.45em; font-weight: 600; color: var(--text-dim); }
+  .stat-sub { font-size: 0.68rem; color: var(--text-dim); margin: 8px 0 0; }
+  .stat-you .stat-val { color: var(--success); }
+  .stat-avg .stat-val { color: var(--text); }
+  .stat-rank .stat-val { color: var(--warning); }
+
+  /* A ring behind the score, so the one number that is *theirs* is the one
+     that looks different from the two it is being compared against. */
+  .stat-you {
+    border-color: var(--success);
+    box-shadow: 0 0 0 1px rgba(0,230,118,0.2), 0 0 24px rgba(0,230,118,0.12);
+  }
+
+  /* --- the curve ---------------------------------------------------------
+     Bars rather than a smooth bell, with a smoothed line over them. Six
+     questions means seven possible scores, and a continuous curve drawn over
+     seven discrete values would be a picture of a distribution that does not
+     exist. The bars are what was actually scored; the line is only there to
+     make the shape readable at a glance. */
+  .dist {
+    background: var(--bg-card); border: 2px solid #2a3a66; border-radius: 12px;
+    padding: 16px 18px 12px;
+  }
+  .dist-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; margin-bottom: 4px;
+  }
+  .dist-title {
+    font-family: var(--font-pixel); font-size: 0.55rem; color: var(--text-dim);
+    letter-spacing: 0.5px;
+  }
+  .dist-legend { font-size: 0.7rem; color: var(--text-dim); }
+  .dist-legend b { color: var(--success); font-weight: 800; }
+  /* Height is set by the script along with the viewBox, so the chart keeps a
+     usable shape on a phone instead of collapsing into a strip. Scaled
+     uniformly rather than stretched: preserveAspectRatio="none" squashed the
+     viewBox to the panel width and stretched the labels with it. */
+  .dist-chart { width: 100%; display: block; }
+  .dist-foot {
+    font-size: 0.72rem; color: var(--text-dim); margin: 2px 0 0; text-align: center;
+  }
+  .dist-foot strong { color: var(--text); }
+
+  /* --- actions ----------------------------------------------------------- */
+  .acts { display: flex; gap: 10px; justify-content: center; margin-top: 20px; flex-wrap: wrap; }
+  .btn {
+    font-family: var(--font-pixel); font-size: 0.62rem; letter-spacing: 0.5px;
+    padding: 14px 18px; border-radius: 8px; cursor: pointer;
+    border: 2px solid var(--accent); background: var(--accent); color: #fff;
+  }
+  .btn-outline { background: transparent; color: var(--text); border-color: #3a4a7a; }
+  .btn:hover { filter: brightness(1.1); }
+
+  /* The next thing to read, offered rather than waited for. Three papers a
+     day and a dead end after each one is three dead ends. */
+  .next {
+    margin-top: 18px; padding: 12px 14px; border-radius: 10px;
+    background: rgba(255,255,255,0.03); border: 1px dashed #3a4a7a;
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+  .next-txt { flex: 1 1 200px; font-size: 0.8rem; }
+  .next-txt b { font-family: var(--font-display); }
+  .next-txt span { display: block; color: var(--text-dim); font-size: 0.72rem; margin-top: 2px; }
+
+  .notes {
+    max-width: 860px; margin: 40px auto 0; padding: 16px 18px;
+    border-top: 1px solid #2a3a66; color: var(--text-dim); font-size: 0.78rem;
+    line-height: 1.6;
+  }
+  .notes h2 { font-family: var(--font-pixel); font-size: 0.6rem; color: var(--text); margin: 0 0 10px; }
+  .notes li { margin-bottom: 6px; }
+  .notes code { color: var(--token); font-size: 0.9em; }
+
+  @media (max-width: 560px) {
+    .stats { grid-template-columns: 1fr; }
+    .stat { display: flex; align-items: center; gap: 14px; text-align: left; padding: 12px 14px; }
+    .stat-label { margin: 0; flex: 0 0 72px; }
+    .stat-sub { margin: 0 0 0 auto; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .xp-fill-new { transition: none; }
+    .xp::before { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="head">
+    <span class="head-kicker">QUEST COMPLETE</span>
+    <h1 class="head-title">The flower we throw away</h1>
+    <p class="head-sub">News &middot; Year 6 &middot; Tuesday 10 December</p>
+  </div>
+
+  <!-- The experience bar. Fills from where they were to where they are. -->
+  <section class="xp" aria-label="Experience">
+    <div class="xp-top">
+      <div class="xp-badge">
+        <span class="xp-badge-n" id="lvl">7</span>
+        <span class="xp-badge-l">LEVEL</span>
+      </div>
+      <div class="xp-meta">
+        <span class="xp-gain" id="gain">+0 XP</span>
+        <span class="xp-to-next" id="tonext">&nbsp;</span>
+      </div>
+    </div>
+    <div class="xp-track">
+      <div class="xp-fill-old" id="fillOld"></div>
+      <div class="xp-fill-new" id="fillNew"></div>
+      <div class="xp-ticks"><span></span><span></span><span></span><span></span><span></span></div>
+    </div>
+    <div class="xp-nums">
+      <span id="xpLow">1,240 XP</span>
+      <span id="xpHigh">1,500 XP &middot; Level 8</span>
+    </div>
+  </section>
+
+  <!-- The three numbers. -->
+  <section class="stats">
+    <div class="stat stat-you">
+      <span class="stat-label">YOUR SCORE</span>
+      <div class="stat-val"><span id="score">0</span><small>/6</small></div>
+      <p class="stat-sub"><span id="pct">0</span>% correct</p>
+    </div>
+    <div class="stat stat-avg">
+      <span class="stat-label">YEAR 6 AVERAGE</span>
+      <div class="stat-val" id="avg">0.0</div>
+      <p class="stat-sub">from <span id="n">0</span> who have read it</p>
+    </div>
+    <div class="stat stat-rank">
+      <span class="stat-label">WHERE YOU SIT</span>
+      <div class="stat-val"><span id="pctile">0</span><small>th</small></div>
+      <p class="stat-sub">percentile</p>
+    </div>
+  </section>
+
+  <!-- The distribution. -->
+  <section class="dist">
+    <div class="dist-head">
+      <span class="dist-title">YEAR 6, TODAY</span>
+      <span class="dist-legend">Your score <b>5 / 6</b></span>
+    </div>
+    <svg class="dist-chart" id="chart" viewBox="0 0 700 190" role="img"
+         aria-label="Distribution of Year 6 scores today, with your score marked at five out of six"></svg>
+    <p class="dist-foot">
+      You did better than <strong id="beat">0</strong> of the
+      <strong id="n2">0</strong> Year 6 readers who have finished it today.
+    </p>
+  </section>
+
+  <div class="next">
+    <div class="next-txt">
+      <b>Next: an essay</b>
+      <span>Somebody making an argument &middot; about 4 minutes</span>
+    </div>
+    <button class="btn">READ IT</button>
+  </div>
+
+  <div class="acts">
+    <button class="btn btn-outline">GO THROUGH THE ANSWERS</button>
+    <button class="btn btn-outline">BACK TO THE QUEST</button>
+  </div>
+</div>
+
+<div class="notes">
+  <h2>WHAT IS REAL AND WHAT IS NOT</h2>
+  <ul>
+    <li><strong>Score, average and the distribution</strong> are all available
+      today. The quest hands each paper to the homework player, so every
+      attempt is already an ordinary homework attempt with per-question
+      statistics behind it &mdash; which is where the existing results screen
+      gets its class comparison and percentile from.</li>
+    <li><strong>The average and the curve are the band, not the class.</strong>
+      The whole of Year 6 reads the same three papers, which is the only reason
+      a daily distribution has enough people in it to mean anything. A single
+      class of eight would make a curve out of eight dots.</li>
+    <li><strong>XP does not exist.</strong> There is no experience or level
+      anywhere in the app &mdash; there are coins, which buy things in the
+      shop, and tokens. The numbers above are invented, and the open questions
+      are: what earns XP, whether it is only the quest or everything, what a
+      level is worth, and whether a child who reads badly every day still
+      levels up. I would argue yes &mdash; that is the difference between XP
+      and coins, and it is why XP should buy nothing.</li>
+    <li><strong>The percentile here is today's band</strong>, not the
+      historical one the homework screen shows. Both are defensible; today's is
+      the one that makes a daily paper feel like a daily contest.</li>
+  </ul>
+</div>
+
+<script>
+  // --- the invented numbers ------------------------------------------------
+  // One object, so there is one place to change them while we look at this.
+  var DATA = {
+    score: 5, total: 6,
+    xpBefore: 1310, xpGained: 85,
+    levelFloor: 1240, levelCeil: 1500, level: 7,
+    // How many Year 6 readers got each score today, 0 through 6.
+    counts: [1, 2, 5, 11, 19, 14, 6],
+  };
+
+  var sum = DATA.counts.reduce(function (a, b) { return a + b; }, 0);
+  var weighted = DATA.counts.reduce(function (a, c, i) { return a + c * i; }, 0);
+  var avg = weighted / sum;
+  // Below, not below-or-equal: "better than" should not count the people who
+  // got the same score as you.
+  var below = DATA.counts.slice(0, DATA.score).reduce(function (a, b) { return a + b; }, 0);
+  var pctile = Math.round((below / sum) * 100);
+
+  function countUp(el, to, ms, dp) {
+    var start = performance.now();
+    function step(now) {
+      var t = Math.min(1, (now - start) / ms);
+      // Ease out, so it decelerates onto the number rather than stopping dead.
+      var v = to * (1 - Math.pow(1 - t, 3));
+      el.textContent = dp ? v.toFixed(dp) : Math.round(v).toLocaleString();
+      if (t < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  // --- the panels ----------------------------------------------------------
+  document.getElementById('n').textContent = sum;
+  document.getElementById('n2').textContent = sum;
+  document.getElementById('beat').textContent = below;
+  document.getElementById('lvl').textContent = DATA.level;
+  document.getElementById('xpLow').textContent = DATA.levelFloor.toLocaleString() + ' XP';
+  document.getElementById('xpHigh').textContent =
+    DATA.levelCeil.toLocaleString() + ' XP · Level ' + (DATA.level + 1);
+  document.getElementById('tonext').textContent =
+    (DATA.levelCeil - DATA.xpBefore - DATA.xpGained).toLocaleString() + ' XP to level ' + (DATA.level + 1);
+
+  countUp(document.getElementById('score'), DATA.score, 900);
+  countUp(document.getElementById('pct'), Math.round((DATA.score / DATA.total) * 100), 900);
+  countUp(document.getElementById('avg'), avg, 1100, 1);
+  countUp(document.getElementById('pctile'), pctile, 1400);
+  countUp(document.getElementById('gain'), DATA.xpGained, 1200);
+  // countUp writes a bare number; the XP label needs its sign and its unit,
+  // so it is wrapped once the count has landed.
+  setTimeout(function () {
+    document.getElementById('gain').textContent = '+' + DATA.xpGained + ' XP';
+  }, 1250);
+
+  // --- the experience bar --------------------------------------------------
+  var span = DATA.levelCeil - DATA.levelFloor;
+  var oldPct = ((DATA.xpBefore - DATA.levelFloor) / span) * 100;
+  var newPct = ((DATA.xpBefore + DATA.xpGained - DATA.levelFloor) / span) * 100;
+  document.getElementById('fillOld').style.width = oldPct + '%';
+  // The new segment is anchored where the old one ends and grows from zero,
+  // so the bright part of the bar is exactly the XP just earned.
+  var fillNew = document.getElementById('fillNew');
+  fillNew.style.left = oldPct + '%';
+  fillNew.style.width = '0%';
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () {
+      fillNew.style.width = (Math.min(100, newPct) - oldPct) + '%';
+    });
+  });
+
+  // --- the curve -----------------------------------------------------------
+  var svg = document.getElementById('chart');
+  var ns = 'http://www.w3.org/2000/svg';
+  function node(name, attrs) {
+    var e = document.createElementNS(ns, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+
+  // Drawn in CSS pixels at the size it is actually on screen, rather than in
+  // one fixed viewBox scaled to fit. A 700x190 box scaled uniformly onto a
+  // phone becomes a 100px-tall strip with unreadable labels; scaled
+  // non-uniformly it stretches the type. Drawing at the real size avoids both,
+  // and it is why this redraws on resize.
+  function draw() {
+    var W = Math.max(260, Math.round(svg.clientWidth || 700));
+    // Taller, proportionally, when there is less width to spread across.
+    var H = W < 420 ? 230 : W < 620 ? 210 : 190;
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('height', H);
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    var PAD_L = 8, PAD_R = 8, PAD_T = 26, PAD_B = 30;
+    var innerW = W - PAD_L - PAD_R, innerH = H - PAD_T - PAD_B;
+    var max = Math.max.apply(null, DATA.counts);
+    var bw = innerW / DATA.counts.length;
+    var cx = function (i) { return PAD_L + bw * (i + 0.5); };
+    var cy = function (c) { return PAD_T + innerH - (c / max) * innerH; };
+    var base = PAD_T + innerH;
+
+    // A Catmull-Rom spline through the bar tops. Smooth enough to read as a
+    // curve without inventing values between the bars.
+    var pts = DATA.counts.map(function (c, i) { return [cx(i), cy(c)]; });
+    var d = 'M' + pts[0][0] + ',' + pts[0][1];
+    for (var i = 0; i < pts.length - 1; i++) {
+      var p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+      d += ' C' + (p1[0] + (p2[0] - p0[0]) / 6) + ',' + (p1[1] + (p2[1] - p0[1]) / 6)
+        + ' ' + (p2[0] - (p3[0] - p1[0]) / 6) + ',' + (p2[1] - (p3[1] - p1[1]) / 6)
+        + ' ' + p2[0] + ',' + p2[1];
+    }
+
+    // Shaded area under the curve, which is what makes it read as a
+    // distribution rather than as a line chart.
+    svg.appendChild(node('path', {
+      d: d + ' L' + pts[pts.length - 1][0] + ',' + base + ' L' + pts[0][0] + ',' + base + ' Z',
+      fill: 'rgba(0,229,255,0.10)',
+    }));
+
+    // The bars. The one that is yours is the only one with a colour.
+    DATA.counts.forEach(function (c, i) {
+      var mine = i === DATA.score;
+      var h = (c / max) * innerH;
+      svg.appendChild(node('rect', {
+        x: cx(i) - bw * 0.32, y: base - h, width: bw * 0.64, height: Math.max(1, h), rx: 3,
+        fill: mine ? 'rgba(0,230,118,0.9)' : 'rgba(255,255,255,0.10)',
+      }));
+      var lab = node('text', {
+        x: cx(i), y: H - 10, 'text-anchor': 'middle',
+        fill: mine ? '#00e676' : '#a0a0b0',
+        'font-size': '14', 'font-family': 'Inter, sans-serif',
+        'font-weight': mine ? '800' : '400',
+      });
+      lab.textContent = i;
+      svg.appendChild(lab);
+    });
+
+    svg.appendChild(node('path', {
+      d: d, fill: 'none', stroke: '#00e5ff', 'stroke-width': '2.5',
+      'stroke-linecap': 'round', 'stroke-opacity': '0.75',
+    }));
+
+    // The average, as a thin dashed line - the second of the three numbers,
+    // put where it reads as a comparison rather than as a fact on its own.
+    var ax = PAD_L + bw * (avg + 0.5);
+    svg.appendChild(node('line', {
+      x1: ax, y1: PAD_T - 4, x2: ax, y2: base,
+      stroke: '#a0a0b0', 'stroke-width': '1.5', 'stroke-dasharray': '4 4',
+    }));
+    var avgLab = node('text', {
+      x: ax, y: PAD_T - 10, 'text-anchor': 'middle', fill: '#a0a0b0',
+      'font-size': '12', 'font-family': 'Inter, sans-serif',
+    });
+    avgLab.textContent = 'avg ' + avg.toFixed(1);
+    svg.appendChild(avgLab);
+
+    // And where you sit, drawn last so nothing crosses it.
+    var yx = cx(DATA.score);
+    svg.appendChild(node('line', {
+      x1: yx, y1: PAD_T - 2, x2: yx, y2: base, stroke: '#00e676', 'stroke-width': '2',
+    }));
+    var youLab = node('text', {
+      x: yx, y: PAD_T - 10, 'text-anchor': 'middle', fill: '#00e676',
+      'font-size': '13', 'font-family': 'Inter, sans-serif', 'font-weight': '800',
+    });
+    youLab.textContent = 'YOU';
+    svg.appendChild(youLab);
+  }
+
+  draw();
+  var redraw;
+  addEventListener('resize', function () {
+    clearTimeout(redraw);
+    redraw = setTimeout(draw, 120);
+  });
+</script>
+</body>
+</html>
