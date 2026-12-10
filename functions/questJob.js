@@ -25,6 +25,30 @@ const QUIZ_SETS = 'quizSets'
 const DAILY_QUEST = 'dailyQuest'
 const QUEST_MODEL = 'claude-sonnet-5-5'
 
+/**
+ * The model that stands in for a reader who has not read the passage.
+ *
+ * Deliberately not QUEST_MODEL. The giveaway gate asks "could this be
+ * answered without reading?", and it answers that by having a model try.
+ * Asked of Sonnet, with all four options in front of it, the answer is
+ * almost always yes - not because the question tests general knowledge but
+ * because the intended answer of a sound comprehension question is the most
+ * reasonable-sounding of the four, and a strong model picks it by
+ * elimination. In December that rejected thirty-two questions out of
+ * thirty-two, including detail questions about a specific page of Jane Eyre
+ * that nothing could know from general knowledge.
+ *
+ * So the gate asks the lightest model instead. What is wanted is the
+ * judgement of something closer to a child who has not done the reading,
+ * and a question a small model can still answer cold is a question that was
+ * never about the passage.
+ *
+ * This is calibration by proxy and it will drift as models improve. The
+ * guard against that is the stem in the drop reason below: when the gate
+ * starts refusing good questions again, the log says which ones.
+ */
+const GIVEAWAY_MODEL = 'claude-haiku-5-5'
+
 /** Australian copyright is life plus seventy, and this school is in Sydney. */
 const CLEAR_BEFORE = () => new Date().getFullYear() - 70
 
@@ -527,8 +551,14 @@ function make(deps) {
     try {
       for (let trial = 0; trial < GIVEAWAY_TRIALS; trial++) {
         const reply = await ask({
+          // Overrides askFull's default, which spreads the body over it.
+          model: GIVEAWAY_MODEL,
           max_tokens: 512,
-          output_config: { effort: 'low' },
+          // No effort setting here, unlike every other call in this file. It
+          // was set to 'low' to keep a one-letter answer cheap, and the
+          // lightest model is already cheap; a parameter a model might not
+          // accept would throw, and a throw in this gate keeps the question -
+          // so the failure would be a gate that silently passes everything.
           messages: [{ role: 'user', content: prompt }],
         })
         const letter = (/\b([ABCD])\b/.exec(String(reply).toUpperCase()) || [])[1]
@@ -664,7 +694,12 @@ function make(deps) {
         const stem = QL.questionStem(q.question)
         if (seen.has(stem)) continue
         if (given[i]) {
-          why.push(`dropped a ${q.type} question: answerable without the passage`)
+          // The stem, not just the type. "dropped a detail question" told us
+          // nothing we could act on: the whole of the December diagnosis was
+          // blocked on not being able to read the questions the gate threw
+          // away, and a reason nobody can check is a reason nobody can fix.
+          why.push(`dropped a ${q.type} question: answerable without the passage`
+            + ` - "${String(q.question).trim().slice(0, 80)}"`)
           continue
         }
         seen.add(stem)
@@ -1488,6 +1523,7 @@ function make(deps) {
     freshTeacherPaper,
     UNSET_DAY,
     BANK_POOL,
+    GIVEAWAY_MODEL,
     readIndex,
     candidateWorks,
     passageFromBooks,

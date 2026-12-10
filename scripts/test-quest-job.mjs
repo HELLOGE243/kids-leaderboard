@@ -175,7 +175,11 @@ function fakeClaude(behaviour) {
     log,
     call: async (body) => {
       const prompt = String(body.messages[0].content)
-      log.push({ prompt: prompt.slice(0, 60), tools: (body.tools || []).map((t) => t.type) })
+      log.push({
+        prompt: prompt.slice(0, 60),
+        model: body.model,
+        tools: (body.tools || []).map((t) => t.type),
+      })
 
       // The one call the job makes before anything else, to find out whether
       // the model is reachable at all.
@@ -401,7 +405,7 @@ const run = async (behaviour) => {
 // --- questions that give themselves away --------------------------------
 
 {
-  const { report } = await run({ giveaway: true })
+  const { report, claude, job } = await run({ giveaway: true })
   // The stub answers "A", so every question whose answer is at index 0 is
   // treated as answerable without the passage and dropped. Eight questions
   // with answers cycling through four positions leaves six, which is exactly
@@ -410,6 +414,24 @@ const run = async (behaviour) => {
   const dropped = report.made.flatMap((m) => m.dropped || [])
   ok('the dropped questions are reported', dropped.some((d) => /answerable without the passage/.test(d)),
     JSON.stringify(dropped.slice(0, 2)))
+  // The reason has to carry the question, or it cannot be acted on: the whole
+  // December diagnosis stalled on a log that said only "a detail question".
+  ok('and each names the question it dropped',
+    dropped.filter((d) => /answerable without the passage/.test(d))
+      .every((d) => /- ".+"$/.test(d)),
+    JSON.stringify(dropped.slice(0, 2)))
+
+  // The gate asks a lighter model than the one that writes, because the one
+  // that writes answers comprehension questions by elimination and rejected
+  // everything. Asserted here because it is a one-word change to undo and a
+  // silent one to get wrong.
+  const guesses = claude.log.filter((c) => /^A reading comprehension question/.test(c.prompt))
+  ok('the giveaway gate asks the lighter model', guesses.length > 0
+    && guesses.every((c) => c.model === job.GIVEAWAY_MODEL),
+    JSON.stringify([...new Set(guesses.map((c) => c.model))]))
+  ok('and the writing is still done by the quest model',
+    claude.log.filter((c) => !/^A reading comprehension question/.test(c.prompt))
+      .every((c) => c.model !== job.GIVEAWAY_MODEL))
 }
 
 // --- the giveaway gate, on its own ---------------------------------------
