@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { loadDailyQuest } from '../data/firebase.js'
 import { questBandFor, questPapersFor, getHomeworkAttempt } from '../data/store.js'
+import QuestWeek from '../components/QuestWeek.jsx'
 
 /** The Sydney date, because the night sets the quest on a local date. */
 function todayKey() {
@@ -85,6 +86,12 @@ function DailyQuest({ student, onBack, onOpenQuiz, embedded = false }) {
   return (
     <div className="dq-page">
       {header}
+
+      {/* Drawn before the papers and before the empty state. A morning when
+          the night failed is still a day in a week somebody has been reading
+          in, and hiding their week behind an error would be the wrong place
+          to economise. */}
+      <QuestWeek studentId={student?.id} todayKey={todayKey()} />
 
       {state.loading && <p className="dq-empty">Fetching today&rsquo;s reading&hellip;</p>}
 

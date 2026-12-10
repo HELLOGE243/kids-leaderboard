@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
-import { loadOwnContact, refreshSharedData, ensureQuizSetsLoaded } from '../data/firebase.js'
+import { loadOwnContact, refreshSharedData, ensureQuizSetsLoaded, loadDailyQuest } from '../data/firebase.js'
+import QuestResults from '../components/QuestResults.jsx'
+import { isQuestSet } from '../data/questXp.js'
 import { extractTabLabel } from '../utils/extractLabel.js'
 import { renderMath } from '../utils/renderMath.js'
 import { prepareMath } from '../utils/mathify.js'
@@ -114,6 +116,13 @@ function ordinal(n) {
   if (n === 2) return '2nd'
   if (n === 3) return '3rd'
   return `${n}th`
+}
+
+/** The Sydney date, because the quest is set on a Sydney date. */
+function questTodayKey() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Australia/Sydney', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date())
 }
 
 function rankColor(n) {
@@ -346,6 +355,10 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
   const [currentQ, setCurrentQ] = useState(0)
   const [resolvedQuestions, setResolvedQuestions] = useState(null)
   const [submittedResult, setSubmittedResult] = useState(null)
+  // Today's three, read only when the paper being sat is one of them. It is
+  // what the end screen needs to name the genre and to offer the next one,
+  // and an ordinary homework paper should not pay for the read.
+  const [questDay, setQuestDay] = useState(null)
   const [reviewMode, setReviewMode] = useState(false)
   const [reviewIndices, setReviewIndices] = useState([])
   const [showStatsPopup, setShowStatsPopup] = useState(true)
@@ -803,6 +816,29 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
     tryOpen()
     return () => { alive = false }
   }, [initialNav?.openQuizSetId])
+
+  useEffect(() => {
+    if (!takingQuiz || !isQuestSet(takingQuiz.id)) return undefined
+    let alive = true
+    loadDailyQuest(questTodayKey()).then((got) => { if (alive) setQuestDay(got) })
+    return () => { alive = false }
+  }, [takingQuiz?.id])
+
+  /**
+   * Leaves the paper just finished and opens another of today's three.
+   *
+   * The same door the Reading Room uses, rather than a second way in: the
+   * paper is fetched, the current one is closed, and it is handed to the
+   * ordinary card handler so a resumed or already-sat paper behaves exactly
+   * as it would from the board.
+   */
+  async function openNextQuestPaper(setId) {
+    await ensureQuizSetsLoaded([setId])
+    const set = getImportedQuizSet(setId)
+    if (!set) return
+    exitQuiz()
+    handleQuizCardClick(set, !!getHomeworkAttempt(setId, user.id))
+  }
 
   // Quizzes are downloaded at sign-in, so a teacher's change since then - a new
   // time limit, a fixed answer - has not reached this device. Re-read the paper
@@ -1714,6 +1750,39 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
       // paper's score, rank or class figures means anything until they have.
       // Once the mark is in, it is part of the score like any other question.
       const awaitingMarking = attemptAwaitsMarking(takingQuiz.id, user.id)
+
+      // The quest gets its own end screen. The report below answers "how did
+      // I do, question by question", which is the right question for a paper a
+      // teacher set and will go through in class. The quest is six questions a
+      // day for the whole school and nobody is going through it in class, so it
+      // gets three numbers, a curve and the week instead.
+      //
+      // A revision redo keeps the ordinary report: it is a short paper made out
+      // of questions already sat, it has no cohort and no XP, and the quest
+      // screen would have nothing to put in any of its three panels.
+      if (isQuestSet(takingQuiz.id) && !isRedo && !awaitingMarking) {
+        const papers = questDay?.papers || []
+        const mine = papers.find((p) => p.quizSetId === takingQuiz.id)
+        // The next of today's three in the same band that has not been sat.
+        const next = papers.find((p) => p.band === mine?.band
+          && p.quizSetId !== takingQuiz.id
+          && !getHomeworkAttempt(p.quizSetId, user.id)) || null
+        return <QuestResults
+          title={mine?.title || takingQuiz.friendlyTitle}
+          genre={mine?.genre}
+          band={mine?.band}
+          score={score}
+          total={markTotal}
+          cohort={allAttempts}
+          studentId={user.id}
+          quizSetId={takingQuiz.id}
+          todayKey={questTodayKey()}
+          next={next}
+          onOpenNext={openNextQuestPaper}
+          onReview={() => enterReview(0)}
+          onExit={exitQuiz}
+        />
+      }
 
       return <HwResults
         awaitingMarking={awaitingMarking}
