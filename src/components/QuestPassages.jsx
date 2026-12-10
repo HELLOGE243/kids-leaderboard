@@ -55,6 +55,61 @@ const BAND_GUIDE = {
   y9: { words: '600-900 words', level: 'about grade 8-11' },
 }
 
+/**
+ * What the questions box is filled with when a teacher asks for a template.
+ *
+ * The first question is worked through so the format is read rather than
+ * explained, and the other five are bare headers in the order the paper asks
+ * them - gist, detail, detail, inference, vocabulary, purpose. That order is
+ * a Cambridge paper's, and it is the whole reason the quest is a paper rather
+ * than a quiz, so a teacher writing one by hand is handed it rather than left
+ * to remember it.
+ */
+const TEMPLATE = [
+  '[gist] Which sentence best describes what the whole passage is about?',
+  '- A wrong answer',
+  '* The right answer, marked with a star',
+  '- Another wrong answer',
+  '- And a fourth',
+  'why: What the student is shown once they have answered.',
+  '',
+  '[detail] ',
+  '- ',
+  '* ',
+  '- ',
+  '- ',
+  'why: ',
+  '',
+  '[detail] ',
+  '- ',
+  '* ',
+  '- ',
+  '- ',
+  'why: ',
+  '',
+  '[inference] ',
+  '- ',
+  '* ',
+  '- ',
+  '- ',
+  'why: ',
+  '',
+  '[vocabulary] ',
+  '- ',
+  '* ',
+  '- ',
+  '- ',
+  'why: ',
+  '',
+  '[purpose] ',
+  '- ',
+  '* ',
+  '- ',
+  '- ',
+  'why: ',
+  '',
+].join('\n')
+
 const BLANK = {
   genre: 'news',
   band: 'y6',
@@ -63,6 +118,7 @@ const BLANK = {
   licence: 'original',
   sourceUrl: '',
   text: '',
+  questionsText: '',
 }
 
 /**
@@ -90,6 +146,12 @@ const BLANK = {
  */
 function QuestPassages({ onChanged, onEditQuiz }) {
   const [form, setForm] = useState(BLANK)
+  // Which half of the work the teacher is handing over. Not derived from
+  // whether the questions box has anything in it: a half-typed set of
+  // questions would then silently become an import, and the refusal a
+  // teacher got back would be about question 4 when they had asked for six
+  // to be written.
+  const [mode, setMode] = useState('ai')
   const [busy, setBusy] = useState('')
   const [result, setResult] = useState(null)
   const [bank, setBank] = useState({ loading: true, papers: [] })
@@ -124,6 +186,10 @@ function QuestPassages({ onChanged, onEditQuiz }) {
   if (!form.attribution.trim()) missing.push('an attribution')
   if (licence.needsUrl && !/^https?:\/\//.test(form.sourceUrl.trim())) missing.push('a link to the source')
   if (words < 120) missing.push('a passage of at least 120 words')
+  // Only the presence of something. Whether it parses into six sound
+  // questions is the server's answer, and it is reported by question number
+  // so a fault can be found in the box.
+  if (mode === 'own' && !form.questionsText.trim()) missing.push('your questions')
 
   async function submit() {
     setBusy('write')
@@ -136,6 +202,9 @@ function QuestPassages({ onChanged, onEditQuiz }) {
       licence: form.licence,
       sourceUrl: licence.needsUrl ? form.sourceUrl : '',
       text: form.text,
+      // Sent only in import mode. The server reads an empty one as 'write
+      // them', so sending it always would make the mode toggle a lie.
+      questionsText: mode === 'own' ? form.questionsText : '',
     })
     setBusy('')
     setResult(out)
@@ -181,6 +250,34 @@ function QuestPassages({ onChanged, onEditQuiz }) {
   return (
     <div className="qa-wrap">
       <div className="qp-form">
+        {/* Which half of the work the teacher is handing over. Asked first,
+            because it changes what the rest of the form needs: a teacher who
+            has written their own questions is importing a finished paper, and
+            one who has not is buying six questions. */}
+        <div className="qp-modes">
+          <button
+            className={`btn ${mode === 'ai' ? 'btn-primary' : 'btn-outline'}`}
+            disabled={!!busy}
+            onClick={() => setMode('ai')}
+          >
+            Write the questions for me
+          </button>
+          <button
+            className={`btn ${mode === 'own' ? 'btn-primary' : 'btn-outline'}`}
+            disabled={!!busy}
+            onClick={() => setMode('own')}
+          >
+            I have written the questions
+          </button>
+          <p className="qp-guide">
+            {mode === 'ai'
+              ? 'Six questions are written from the passage and each is checked that it cannot be '
+                + 'answered without reading it. Takes about half a minute.'
+              : 'Your six questions are used exactly as written. Nothing is generated, nothing is '
+                + 'judged by the AI, and the answers are shuffled so they do not all sit at A.'}
+          </p>
+        </div>
+
         <div className="qp-row">
           <label className="qa-field">
             <span>Kind</span>
@@ -257,6 +354,37 @@ function QuestPassages({ onChanged, onEditQuiz }) {
           />
         </label>
 
+        {mode === 'own' && (
+          <>
+            <label className="qa-field qp-wide qp-text">
+              <span>The questions</span>
+              <textarea
+                className="input qp-textarea"
+                rows={16}
+                value={form.questionsText}
+                placeholder="Press Template below if you have not used this box before."
+                onChange={set('questionsText')}
+              />
+            </label>
+            <div className="qp-actions">
+              <span className="qp-count">
+                One blank line between questions. The type goes in square brackets, options start
+                with <code>-</code>, the right answer with <code>*</code>, and the explanation with{' '}
+                <code>why:</code>. Six questions, including at least one{' '}
+                <code>[detail]</code> and one <code>[inference]</code>.
+              </span>
+              <button
+                className="btn btn-outline"
+                disabled={!!busy}
+                title="Fill the box with a worked example and five headers"
+                onClick={() => setForm((f) => ({ ...f, questionsText: TEMPLATE }))}
+              >
+                Template
+              </button>
+            </div>
+          </>
+        )}
+
         <div className="qp-actions">
           <span className="qp-count">
             {words} word{words === 1 ? '' : 's'}
@@ -265,16 +393,23 @@ function QuestPassages({ onChanged, onEditQuiz }) {
           <button
             className="btn btn-primary"
             disabled={!!busy || missing.length > 0}
-            title={missing.length ? `Still needs ${missing.join(', ')}` : 'Write six questions and bank it'}
+            title={missing.length
+              ? `Still needs ${missing.join(', ')}`
+              : (mode === 'own' ? 'Check the questions and bank the paper' : 'Write six questions and bank it')}
             onClick={submit}
           >
-            {busy === 'write' ? 'Writing questions…' : 'Write the questions'}
+            {busy === 'write'
+              ? (mode === 'own' ? 'Checking…' : 'Writing questions…')
+              : (mode === 'own' ? 'Bank the paper' : 'Write the questions')}
           </button>
         </div>
         {!!missing.length && (
           <p className="qp-guide">Still needs {missing.join(', ')}.</p>
         )}
-        {busy === 'write' && (
+        {/* Only the path that waits. Importing is a parse and a write, and a
+            note promising half a minute of work would be describing a
+            different screen. */}
+        {busy === 'write' && mode === 'ai' && (
           <p className="qa-note">
             Writing eight questions, then putting each one past the check that it cannot be
             answered without the passage. Half a minute or so.
@@ -287,7 +422,8 @@ function QuestPassages({ onChanged, onEditQuiz }) {
           {result.error && <p><strong>It failed:</strong> {result.error}</p>}
           {result.banked && (
             <p>
-              <strong>Banked.</strong> {result.questions} questions on &ldquo;{result.title}&rdquo;.
+              <strong>Banked.</strong> {result.questions} questions on &ldquo;{result.title}&rdquo;
+              {result.questionsBy === 'teacher' ? ', yours as written' : ', written from the passage'}.
               Measured at grade {result.readability?.fk ?? '--'}, about {result.minutes} minutes to
               read. It will be set on the next night that needs this slot.
             </p>
@@ -357,6 +493,8 @@ function QuestPassages({ onChanged, onEditQuiz }) {
                       <br />
                       <span className="qp-attrib">{p.attribution}</span>
                       {p.writtenBy && <span className="qp-attrib"> &middot; added by {p.writtenBy}</span>}
+                      {p.questionsBy === 'teacher'
+                        && <span className="qp-attrib"> &middot; questions written by hand</span>}
                     </td>
                     <td>{p.readability?.fk ?? '--'}</td>
                     <td>{p.wordCount}w &middot; {p.minutes}m &middot; {p.questionCount}q</td>

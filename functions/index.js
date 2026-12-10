@@ -798,7 +798,7 @@ exports.authLogin = functions
           await credentialRef(role, user.id).set({ password: hashPassword(password), updatedAt: Date.now() })
         }
 
-        const isAdmin = role === 'teacher' && isAdminTeacher(user)
+        const isAdmin = role === 'teacher' && isAdminTeacher(user, user.id)
         const sessionId = await startSession(user.id, role)
         // A teacher's groups ride in the token, the way a parent's children
         // do, so a rule can place a student without reading a document to do
@@ -832,6 +832,35 @@ exports.authLogin = functions
 const ADMIN_TEACHER_NAMES = ['rob']
 
 /**
+ * The accounts that run the platform and cannot be made to stop.
+ *
+ * Teacher ids, not names, and that distinction is the whole value of this
+ * list. The comment below records why the name list was retired: a name is
+ * not an identity, so the founder renaming their account used to lose them
+ * the platform and a teacher who happened to be called Rob used to be handed
+ * it. Both of those faults would come straight back in a guard keyed on
+ * "rob", and the second one would come back as a privilege escalation rather
+ * than an inconvenience.
+ *
+ * What it is for. Admin is otherwise a flag one admin can take off another,
+ * and the platform has exactly one account that must survive every way that
+ * could go wrong - a mis-click, a fallen-out-with colleague, a demotion
+ * written straight into Firestore by hand. This account stays admin whatever
+ * the flag says, so there is no state the database can be left in that locks
+ * the school out of its own platform.
+ *
+ * It is deliberately not configurable. A permanent admin that can be edited
+ * from the admin screen is not permanent, and a list in a document is a list
+ * an admin can rewrite. Changing it is a deploy, which is the point.
+ */
+const PERMANENT_ADMIN_TEACHER_IDS = ['30834513']
+
+/** Whether this account is one of those. */
+function isPermanentAdmin(teacherId) {
+  return PERMANENT_ADMIN_TEACHER_IDS.includes(String(teacherId || ''))
+}
+
+/**
  * Whether a teacher runs the platform, rather than teaches on it.
  *
  * It is a flag on the account now, not a name. A name is not an identity: the
@@ -839,7 +868,12 @@ const ADMIN_TEACHER_NAMES = ['rob']
  * who happened to be called Rob used to be handed it. The name list stays only
  * as the bootstrap for an account that predates the flag.
  */
-function isAdminTeacher(user) {
+function isAdminTeacher(user, teacherId) {
+  // Read before the flag, not after it. A permanent admin whose flag has
+  // somehow been set false is still an admin - otherwise the guard on
+  // setTeacherAdmin would be the only thing standing between a stray write
+  // and a locked-out school, and a guard on one endpoint is not a guarantee.
+  if (isPermanentAdmin(teacherId != null ? teacherId : user?.id)) return true
   if (typeof user?.admin === 'boolean') return user.admin
   return ADMIN_TEACHER_NAMES.includes(String(user?.name || '').trim().toLowerCase())
 }
@@ -1382,7 +1416,7 @@ exports.teacherJoinClass = functions
         const token = await admin.auth().createCustomToken(String(caller.uid), {
           role: 'teacher',
           orgId: teacher.orgId || null,
-          admin: isAdminTeacher(teacher),
+          admin: isAdminTeacher(teacher, caller.uid),
           groupIds,
         })
         console.info(`teacherJoinClass: ${caller.uid} took on ${joined.groupId}`)
@@ -1418,7 +1452,7 @@ exports.teacherRefresh = functions
         if (!teacher || teacher.approved === false) {
           return sendJson(res, 403, { error: 'This account is no longer active.' })
         }
-        const isAdmin = isAdminTeacher(teacher)
+        const isAdmin = isAdminTeacher(teacher, caller.uid)
         const groups = await getGroups()
         const groupIds = isAdmin ? [] : groupsForTeacher(groups, caller.uid)
         const sessionId = await startSession(String(caller.uid), 'teacher')
@@ -1891,6 +1925,18 @@ exports.authAdmin = functions
 
         if (action === 'resetTeacher') {
           if (!teacherId) return sendJson(res, 400, { error: 'teacherId required' })
+          // Guarded for the same reason as the demotion, and it is the worse
+          // of the two: this deletes the credential rather than the flag, so
+          // the account cannot be signed into at all - and an account with no
+          // credential is claimed by the next person to type that name, which
+          // is the fault setTeacherPassword was written to stop. Use
+          // setTeacherPassword on this account instead; it replaces the
+          // password without leaving a gap.
+          if (isPermanentAdmin(teacherId)) {
+            return sendJson(res, 400, {
+              error: 'That account runs the platform. Set a new password for it instead of resetting it.',
+            })
+          }
           await credentialRef('teacher', teacherId).delete()
           await coreRef.update(new admin.firestore.FieldPath('teachers', String(teacherId), 'password'), admin.firestore.FieldValue.delete())
             .catch(() => { /* no legacy field */ })
@@ -2293,6 +2339,12 @@ exports.authAdmin = functions
           if (!teacherId) return sendJson(res, 400, { error: 'teacherId required' })
           if (!makeAdmin && String(teacherId) === String(caller.uid)) {
             return sendJson(res, 400, { error: 'You cannot take admin away from yourself.' })
+          }
+          // The school's own account. Refused here as well as ignored in
+          // isAdminTeacher, so the answer says what happened rather than
+          // reporting success and quietly changing nothing.
+          if (!makeAdmin && isPermanentAdmin(teacherId)) {
+            return sendJson(res, 400, { error: 'That account runs the platform and cannot be demoted.' })
           }
           await coreRef.update(new admin.firestore.FieldPath('teachers', String(teacherId), 'admin'), makeAdmin)
           _core = null
@@ -3469,7 +3521,7 @@ async function seedTriviaBank() {
 // One implementation of the rotation, shared with the reading quest and
 // covered by scripts/test-quest-logic.mjs across all sixteen cases. Two copies
 // of a rule about where the right answer sits is one copy too many.
-const { rotateAnswerTo } = require('./questLogic')
+const { rotateAnswerTo, parseQuestions } = require('./questLogic')
 
 /** Adds a night's worth, and says what it kept and what it threw away. */
 async function topUpTriviaBank() {
@@ -3769,28 +3821,59 @@ exports.questAddPassage = functions
       }
 
       try {
-        const out = await questJob.paperFromPassage({
-          genre: body.genre,
-          band: body.band,
-          title: body.title,
-          text,
-          attribution: body.attribution,
-          licence: body.licence,
-          sourceUrl: body.sourceUrl,
-          writtenBy: caller.name || null,
-        })
+        // Two paths, chosen by whether the teacher brought questions. The
+        // parse happens here rather than in the browser so the format has one
+        // implementation: a copy of it in the client would be a second thing
+        // to keep in step, and the thing that drifted would be the meaning of
+        // the star that marks the right answer.
+        const wrote = String(body.questionsText || '').trim()
+        let out
+        if (wrote) {
+          const { questions, faults } = parseQuestions(wrote)
+          if (faults.length) {
+            // Reported before the paper is built, because a passage is fine
+            // and the fault is in the textarea - saying "no inference
+            // question" on top of "question 4 has no star" would bury the
+            // fault that is actually fixable.
+            return res.json({ banked: false, why: faults, advisory: [] })
+          }
+          out = questJob.paperFromImport({
+            genre: body.genre,
+            band: body.band,
+            title: body.title,
+            text,
+            attribution: body.attribution,
+            licence: body.licence,
+            sourceUrl: body.sourceUrl,
+            writtenBy: caller.name || null,
+            questions,
+          })
+        } else {
+          out = await questJob.paperFromPassage({
+            genre: body.genre,
+            band: body.band,
+            title: body.title,
+            text,
+            attribution: body.attribution,
+            licence: body.licence,
+            sourceUrl: body.sourceUrl,
+            writtenBy: caller.name || null,
+          })
+        }
         if (!out.paper) {
           return res.json({ banked: false, why: out.why, advisory: out.advisory })
         }
         const banked = await questJob.bankPaper(out.paper)
         console.info(`questAddPassage: banked ${banked.id} (${out.paper.genre}/${out.paper.band}) `
-          + `"${out.paper.title}" by ${caller.name || 'a teacher'}`)
+          + `"${out.paper.title}" by ${caller.name || 'a teacher'}, `
+          + `questions by ${out.paper.questionsBy}`)
         return res.json({
           banked: true,
           id: banked.id,
           quizSetId: banked.quizSetId,
           title: out.paper.title,
           questions: out.paper.questions.length,
+          questionsBy: out.paper.questionsBy,
           readability: out.paper.readability,
           minutes: out.paper.minutes,
           why: out.why,

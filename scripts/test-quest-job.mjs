@@ -812,6 +812,136 @@ const TEACHER_PASSAGE = {
   ok('and the reason is kept', out.why.length > 0, JSON.stringify(out.why))
 }
 
+// --- a paper a teacher wrote whole ----------------------------------------
+
+// The import path. paperFromPassage buys six questions; this takes the six a
+// teacher wrote and calls nothing. That is the point of it, and the first
+// assertion below is the one that would catch it quietly becoming expensive.
+
+/** Six sound questions, in the plan order, as the parser returns them. */
+function writtenQuestions() {
+  const types = [...QL.QUESTION_PLAN]
+  return types.map((type, i) => ({
+    type,
+    // Distinct stems: two questions asking the same thing is a fault the
+    // paper check catches, and it would catch it here if these all matched.
+    question: `A ${type} question about the lamp on the point, number ${i + 1}?`,
+    options: ['The first option here', 'The second option here',
+      'The third option here', 'The fourth option here'],
+    // Every answer first, which is what a hand-written paper actually looks
+    // like, and what the rotation below has to fix.
+    correct: 0,
+    explanation: `Because the passage says so, in the ${i + 1}th paragraph.`,
+  }))
+}
+
+{
+  const db = fakeDb()
+  const claude = fakeClaude()
+  const job = questJob.make({ db, callClaude: claude.call })
+
+  const out = job.paperFromImport({ ...TEACHER_PASSAGE, questions: writtenQuestions() })
+  ok('a teacher\'s own paper is accepted', !!out.paper, JSON.stringify(out.why))
+  eq('and nothing at all was asked of the model', claude.log.length, 0)
+  eq('with their six questions', out.paper?.questions.length, 6)
+  eq('recorded as theirs rather than the model\'s', out.paper?.questionsBy, 'teacher')
+  eq('still marked as a teacher\'s passage', out.paper?.source, 'teacher')
+  ok('the reading level is measured all the same',
+    typeof out.paper?.readability.fk === 'number')
+
+  // The rotation. Six questions written by hand put the answer first almost
+  // every time, and a child who has noticed that has stopped reading.
+  const spread = new Set((out.paper?.questions || []).map((q) => q.correct))
+  ok('the answers are spread rather than left bunched at A', spread.size === 4,
+    JSON.stringify([...spread]))
+
+  // Rotating is only safe if it moves the option with the answer. This is
+  // the assertion that catches a rotation that shuffled the text and left
+  // the index behind, which would mark every right answer wrong.
+  ok('and each rotated answer is still the option the teacher marked',
+    (out.paper?.questions || []).every((q, i) =>
+      q.options[q.correct] === 'The first option here' && q.type === QL.QUESTION_PLAN[i]))
+}
+
+{
+  const db = fakeDb()
+  const claude = fakeClaude()
+  const job = questJob.make({ db, callClaude: claude.call })
+
+  // The checks that do still run, because a student would feel each of them.
+  const refusals = [
+    ['five questions is not a paper', (qs) => qs.slice(0, 5), /5 questions, want 6/],
+    ['a question with three options', (qs) => [
+      { ...qs[0], options: qs[0].options.slice(0, 3) }, ...qs.slice(1),
+    ], /not four options/],
+    ['an answer pointing past the options', (qs) => [
+      { ...qs[0], correct: 7 }, ...qs.slice(1),
+    ], /bad correct index/],
+    ['two options the same', (qs) => [
+      { ...qs[0], options: ['Same one here', 'Same one here', 'Third one here', 'Fourth here'] },
+      ...qs.slice(1),
+    ], /duplicate options/],
+    ['no explanation to show afterwards', (qs) => [
+      { ...qs[0], explanation: '' }, ...qs.slice(1),
+    ], /no explanation/],
+    ['two questions asking the same thing', (qs) => [
+      qs[0], { ...qs[1], question: qs[0].question }, ...qs.slice(2),
+    ], /asked before/],
+    ['six questions with no inference among them', (qs) =>
+      qs.map((q) => ({ ...q, type: 'detail' })), /no inference question/],
+  ]
+  for (const [name, mangle, pattern] of refusals) {
+    const made = job.paperFromImport({
+      ...TEACHER_PASSAGE, questions: mangle(writtenQuestions()),
+    })
+    ok(`refused: ${name}`, !made.paper && made.why.some((w) => pattern.test(w)),
+      JSON.stringify(made.why))
+  }
+  eq('and none of those refusals cost a model call', claude.log.length, 0)
+}
+
+{
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude().call })
+
+  // Provenance is not relaxed for an import. A passage still has to say
+  // where it came from, which for copied material means a link.
+  const nowhere = job.paperFromImport({
+    ...TEACHER_PASSAGE, licence: 'cc-by', sourceUrl: '', questions: writtenQuestions(),
+  })
+  ok('a copied passage with no link is refused on import too',
+    !nowhere.paper && nowhere.why.some((w) => /no source link/.test(w)),
+    JSON.stringify(nowhere.why))
+
+  // And the reading level is still a note rather than a refusal, for the
+  // same reason as the other path: the teacher read it and the formula
+  // counted its syllables.
+  const wrong = job.paperFromImport({
+    ...TEACHER_PASSAGE, band: 'y9', questions: writtenQuestions(),
+  })
+  ok('a passage short for its band is still banked', !!wrong.paper, JSON.stringify(wrong.why))
+  ok('but the level is said out loud',
+    wrong.advisory.some((a) => /reading level/.test(a)), JSON.stringify(wrong.advisory))
+}
+
+{
+  const db = fakeDb()
+  const job = questJob.make({ db, callClaude: fakeClaude().call })
+
+  // An imported paper is an ordinary banked paper from here on. Nothing
+  // downstream knows or cares which path wrote the questions, which is what
+  // makes this worth one function rather than a second pipeline.
+  const made = job.paperFromImport({ ...TEACHER_PASSAGE, questions: writtenQuestions() })
+  const banked = await job.bankPaper(made.paper)
+  ok('an imported paper banks like any other', !!banked.id && !!banked.quizSetId)
+  const held = await db.collection(questJob.QUEST_BANK).doc(made.paper.id).get()
+  eq('and waits in the queue unused', held.data().lastSetOn, job.UNSET_DAY)
+  eq('with the field that says who wrote its questions', held.data().questionsBy, 'teacher')
+
+  const mine = await job.freshTeacherPaper(TEACHER_PASSAGE.genre, TEACHER_PASSAGE.band, new Set())
+  eq('and the night picks it up like any other teacher paper', mine?.id, made.paper.id)
+}
+
 // --- banking one ----------------------------------------------------------
 
 {

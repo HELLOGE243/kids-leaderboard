@@ -771,6 +771,41 @@ function make(deps) {
   const UNSET_DAY = '0000-00-00'
 
   /**
+   * The passage, its provenance and its measurements, with no questions yet.
+   *
+   * Shared by the two teacher paths rather than copied into both, because
+   * what a passage *is* has to be one answer. There are now two ways a paper
+   * arrives - the model writes the questions, or the teacher brings their own
+   * - and a second copy of this would drift. The field that drifted would be
+   * one a student's screen reads.
+   *
+   * @param {object} input
+   * @param {'model'|'teacher'} questionsBy who wrote the questions. Recorded
+   *   rather than inferred from the presence of a field, so the bank can be
+   *   asked the question directly: these two kinds of paper have been through
+   *   different checks, and a row that cannot say which is a row nobody can
+   *   audit.
+   */
+  function passageShell(input, questionsBy) {
+    const text = String(input.text || '').trim()
+    return {
+      genre: String(input.genre || ''),
+      band: String(input.band || ''),
+      title: String(input.title || '').trim(),
+      text,
+      attribution: String(input.attribution || '').trim(),
+      licence: String(input.licence || ''),
+      sourceUrl: String(input.sourceUrl || '').trim() || null,
+      readability: { fk: QL.fkGrade(text), words: QL.wordCount(text) },
+      wordCount: QL.wordCount(text),
+      minutes: QL.readingMinutes(text),
+      source: 'teacher',
+      questionsBy,
+      writtenBy: String(input.writtenBy || '').trim() || null,
+    }
+  }
+
+  /**
    * A paper from a passage a teacher wrote or chose.
    *
    * The reason this exists: sourcing is the half of the quest that fails.
@@ -798,21 +833,7 @@ function make(deps) {
    * @returns {Promise<{paper: object|null, why: string[], advisory: string[]}>}
    */
   async function paperFromPassage(input) {
-    const text = String(input.text || '').trim()
-    const paper = {
-      genre: String(input.genre || ''),
-      band: String(input.band || ''),
-      title: String(input.title || '').trim(),
-      text,
-      attribution: String(input.attribution || '').trim(),
-      licence: String(input.licence || ''),
-      sourceUrl: String(input.sourceUrl || '').trim() || null,
-      readability: { fk: QL.fkGrade(text), words: QL.wordCount(text) },
-      wordCount: QL.wordCount(text),
-      minutes: QL.readingMinutes(text),
-      source: 'teacher',
-      writtenBy: String(input.writtenBy || '').trim() || null,
-    }
+    const paper = passageShell(input, 'model')
 
     // Said before any model is paid, so a passage that could never be banked
     // does not cost a round of questions first.
@@ -820,7 +841,7 @@ function make(deps) {
     if (upfront.length) return { paper: null, why: upfront, advisory: [] }
 
     const advisory = []
-    const misfit = QL.passageFitsBand(text, paper.band)
+    const misfit = QL.passageFitsBand(paper.text, paper.band)
     // Not a refusal. Worth saying out loud all the same: a teacher who picked
     // the wrong band by accident should find out before the class does.
     if (misfit) advisory.push(`reading level: ${misfit}`)
@@ -838,6 +859,77 @@ function make(deps) {
     paper.id = `tq-${Math.random().toString(36).slice(2, 10)}`
     paper.sourceKey = QL.sourceKey(paper)
     return { paper, why, advisory }
+  }
+
+
+  /**
+   * A paper from a passage AND the questions a teacher wrote for it.
+   *
+   * The import path, and the difference from paperFromPassage is the whole
+   * point of it: no model is called. A teacher who has written six questions
+   * has already done, by reading the passage, the judging that the giveaway
+   * gate exists to approximate on the model's behalf. So the gate is not run,
+   * nothing is generated, and the paper costs nothing to bank and cannot be
+   * refused by a machine's opinion of work it did not do. The suitability
+   * check is skipped for the same reason: it exists to catch what a generator
+   * dragged in off the web.
+   *
+   * What does still run is every check that is free and that a student would
+   * feel - four distinct options, a correct index in range, an explanation to
+   * show after the answer, no two questions asking the same thing, six of
+   * them, and at least one detail and one inference. Those are not an
+   * opinion. They are the shape the student's screen requires, and a paper
+   * that broke them would break the screen.
+   *
+   * The answers are rotated, exactly as on the generated path. Six questions
+   * written by hand put the right answer first far more often than chance
+   * does - a teacher drafts the answer and then invents the distractors - and
+   * a child who has noticed that has stopped reading.
+   *
+   * Not async, deliberately: it performs no I/O at all, and a signature that
+   * said otherwise would invite a caller to think something was being waited
+   * on. Only bankPaper touches the database.
+   *
+   * @param {object} input genre, band, title, text, attribution, licence,
+   *   sourceUrl, writtenBy, and questions as parseQuestions returns them
+   * @returns {{paper: object|null, why: string[], advisory: string[]}}
+   */
+  function paperFromImport(input) {
+    const paper = passageShell(input, 'teacher')
+
+    const upfront = QL.passageStructurallyOk(paper, { bandIsAdvisory: true })
+    if (upfront.length) return { paper: null, why: upfront, advisory: [] }
+
+    // A note, never a refusal - the teacher read the passage and
+    // Flesch-Kincaid counted its syllables.
+    const advisory = []
+    const misfit = QL.passageFitsBand(paper.text, paper.band)
+    if (misfit) advisory.push(`reading level: ${misfit}`)
+
+    const given = Array.isArray(input.questions) ? input.questions : []
+    let rotations = 0
+    paper.questions = given.map((q) => {
+      const tidy = {
+        type: String((q && q.type) || ''),
+        question: String((q && q.question) || '').trim(),
+        options: Array.isArray(q && q.options) ? q.options.map((o) => String(o).trim()) : [],
+        correct: Number.isInteger(q && q.correct) ? q.correct : -1,
+        explanation: String((q && q.explanation) || '').trim(),
+      }
+      // Rotated only when there is something rotatable. rotateAnswerTo on a
+      // question with three options would move the answer to a place that
+      // does not exist, and a malformed question has to reach
+      // paperStructurallyOk intact to be reported as the fault it is.
+      if (tidy.options.length !== 4 || tidy.correct < 0 || tidy.correct > 3) return tidy
+      return { ...tidy, ...QL.rotateAnswerTo(tidy, rotations++ % 4) }
+    })
+
+    const faults = QL.paperStructurallyOk(paper, { bandIsAdvisory: true })
+    if (faults.length) return { paper: null, why: faults, advisory }
+
+    paper.id = `tq-${Math.random().toString(36).slice(2, 10)}`
+    paper.sourceKey = QL.sourceKey(paper)
+    return { paper, why: [], advisory }
   }
 
   /**
@@ -1355,6 +1447,7 @@ function make(deps) {
     buildPaper,
     questionsForPaper,
     paperFromPassage,
+    paperFromImport,
     bankPaper,
     schedulePaper,
     unschedulePaper,

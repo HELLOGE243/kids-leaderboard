@@ -744,6 +744,9 @@ export async function loadTeacherQuestBank() {
         licence: p.licence || '',
         sourceUrl: p.sourceUrl || '',
         writtenBy: p.writtenBy || '',
+        // 'teacher' when they brought their own questions, 'model' when the
+        // job wrote them. Older papers predate the field and read as ''.
+        questionsBy: p.questionsBy || '',
         wordCount: Number(p.wordCount) || 0,
         minutes: Number(p.minutes) || 1,
         readability: p.readability || null,

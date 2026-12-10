@@ -341,6 +341,104 @@ function sourceKey(paper) {
   return `${paper.genre}:${band}:${norm(paper.title)}`
 }
 
+/**
+ * The six questions out of the plain text a teacher typed.
+ *
+ * Why a format at all. A teacher who has written their own paper should not
+ * have to retype it into six separate web forms, and should certainly not
+ * have to write JSON. So this takes one textarea and parses it, which means
+ * the format has to be forgiving about the things people do without thinking
+ * - numbering their questions, lettering their options, capitalising a type -
+ * and strict about the one thing that cannot be guessed, which is which
+ * option is the right answer.
+ *
+ * The shape, one blank line between questions:
+ *
+ *   [gist] Which sentence best describes what the passage is about?
+ *   - A wrong one
+ *   * The right one, marked with a star
+ *   - Another wrong one
+ *   - And a fourth
+ *   why: What a student is shown after they have answered.
+ *
+ * The type is required rather than filled in from the plan by position.
+ * Position would be a guess, and the guess would be wrong in exactly the case
+ * that matters: six detail questions typed in a hurry would come out labelled
+ * gist, detail, detail, inference, vocabulary, purpose, and those labels are
+ * what the question statistics are later counted by. A label that lies is
+ * worse than a field that has to be filled in, and the screen offers a
+ * template with the six types already written out.
+ *
+ * Nothing here judges a question - that is questionStructurallyOk's job, and
+ * it runs on what comes out of this. This reports only what it could not
+ * read, with the question's number, so a fault can be found in the textarea.
+ *
+ * @param {string} text
+ * @returns {{questions: Array<object>, faults: string[]}}
+ */
+function parseQuestions(text) {
+  const blocks = String(text || '')
+    .replace(/\r\n?/g, '\n')
+    .split(/\n\s*\n/)
+    .map((b) => b.trim())
+    .filter(Boolean)
+
+  const questions = []
+  const faults = []
+
+  blocks.forEach((block, i) => {
+    const at = `question ${i + 1}`
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean)
+
+    const head = lines.shift() || ''
+    const typed = /^\[\s*([a-zA-Z]+)\s*\]\s*(.*)$/.exec(head)
+    if (!typed) {
+      faults.push(`${at}: the first line has to start with a type in square brackets, `
+        + `like [${QUESTION_PLAN[0]}]`)
+      return
+    }
+    const type = typed[1].toLowerCase()
+    // A number typed out of habit in front of the question. Dropped rather
+    // than refused: it carries no information the order of the blocks does
+    // not already carry.
+    const question = typed[2].replace(/^\s*\d+\s*[.)]\s*/, '').trim()
+
+    const options = []
+    let correct = -1
+    let explanation = ''
+
+    for (const line of lines) {
+      const why = /^why\s*[:.-]\s*(.*)$/i.exec(line)
+      if (why) {
+        // Joined rather than overwritten, so an explanation typed across two
+        // lines keeps its second half instead of losing it silently.
+        explanation = explanation ? `${explanation} ${why[1].trim()}` : why[1].trim()
+        continue
+      }
+      const opt = /^([*-])\s*(.*)$/.exec(line)
+      if (!opt) {
+        faults.push(`${at}: could not read "${line.slice(0, 40)}" - an option starts with `
+          + '- or *, and the explanation starts with why:')
+        continue
+      }
+      // "A)" or "a." in front of the option, which is how a multiple choice
+      // question is written on paper.
+      const body = opt[2].replace(/^[A-Da-d]\s*[.)]\s*/, '').trim()
+      if (opt[1] === '*') {
+        if (correct >= 0) faults.push(`${at}: two options are marked with *`)
+        else correct = options.length
+      }
+      options.push(body)
+    }
+
+    if (correct < 0) faults.push(`${at}: no option is marked with * as the right answer`)
+    questions.push({ type, question, options, correct, explanation })
+  })
+
+  if (!questions.length && !faults.length) faults.push('no questions were given')
+  return { questions, faults }
+}
+
 module.exports = {
   stripHtml,
   words,
@@ -362,5 +460,6 @@ module.exports = {
   passageStructurallyOk,
   paperStructurallyOk,
   rotateAnswerTo,
+  parseQuestions,
   sourceKey,
 }

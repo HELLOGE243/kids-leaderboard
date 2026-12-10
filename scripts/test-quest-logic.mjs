@@ -360,6 +360,74 @@ ok('the same news story collides whatever the chapter',
   Q.sourceKey({ genre: 'news', title: 'Reef grows back' })
   === Q.sourceKey({ genre: 'news', title: 'Reef  grows  back!' }))
 
+// --- parsing the questions a teacher typed -------------------------------
+
+// The import path takes one textarea rather than six forms, so the parse is
+// the whole of its contract with a teacher. These are the cases people
+// actually type: a number in front of the question, letters in front of the
+// options, a capitalised type, an explanation that wrapped.
+
+const BLOCK = [
+  '[gist] 1. Which sentence best describes the whole passage?',
+  '- A) A wrong answer here',
+  '* B) The right answer here',
+  '- C) Another wrong one here',
+  '- D) And a fourth one here',
+  'why: Because the other three are each only one step of it.',
+].join('\n')
+
+const parsed = Q.parseQuestions(BLOCK)
+eq('a well-formed question parses with no faults', parsed.faults, [])
+eq('one block is one question', parsed.questions.length, 1)
+eq('the type comes out of the brackets, lowercased', parsed.questions[0].type, 'gist')
+eq('a number typed in front of the question is dropped',
+  parsed.questions[0].question, 'Which sentence best describes the whole passage?')
+eq('the letters in front of the options are dropped too',
+  parsed.questions[0].options[0], 'A wrong answer here')
+eq('the starred option is the right answer', parsed.questions[0].correct, 1)
+eq('the explanation comes off the why line',
+  parsed.questions[0].explanation, 'Because the other three are each only one step of it.')
+
+eq('a capitalised type is read the same',
+  Q.parseQuestions('[Vocabulary] what does it mean?\n* a\n- b\n- c\n- d\nwhy: x').questions[0].type,
+  'vocabulary')
+eq('WHY with a dash is read the same',
+  Q.parseQuestions('[detail] how many?\n* a\n- b\n- c\n- d\nWHY - stated at the start').questions[0].explanation,
+  'stated at the start')
+eq('an explanation wrapped onto two why lines keeps both halves',
+  Q.parseQuestions('[detail] how many?\n* a\n- b\n- c\n- d\nwhy: first half\nwhy: second half').questions[0].explanation,
+  'first half second half')
+
+ok('blank lines separate the questions',
+  Q.parseQuestions(`${BLOCK}\n\n${BLOCK.replace('[gist]', '[detail]')}`).questions.length === 2)
+ok('extra blank lines between them do not make an empty question',
+  Q.parseQuestions(`${BLOCK}\n\n\n\n${BLOCK.replace('[gist]', '[detail]')}`).questions.length === 2)
+
+// The faults. Reported by question number, which is the only reason they are
+// any use: a teacher has one box with six questions in it, and "no option is
+// marked" without a number is a hunt.
+ok('a missing type is refused, and says what the line should look like',
+  /question 1: the first line has to start with a type/.test(
+    Q.parseQuestions('Which sentence?\n- a\n* b\n- c\n- d\nwhy: x').faults[0] || ''))
+ok('a question with nothing starred is named by its number',
+  Q.parseQuestions(`${BLOCK}\n\n[detail] how many?\n- a\n- b\n- c\n- d\nwhy: x`)
+    .faults.some((f) => /question 2: no option is marked/.test(f)))
+ok('two stars in one question is a fault, not a silent second answer',
+  Q.parseQuestions('[detail] how many?\n* a\n* b\n- c\n- d\nwhy: x')
+    .faults.some((f) => /two options are marked/.test(f)))
+eq('and the first star is the one that counts',
+  Q.parseQuestions('[detail] how many?\n* a\n* b\n- c\n- d\nwhy: x').questions[0].correct, 0)
+ok('a line that is neither an option nor an explanation is quoted back',
+  Q.parseQuestions('[detail] how many?\nforty\n- a\n- b\n- c\nwhy: x')
+    .faults.some((f) => /could not read "forty"/.test(f)))
+eq('an empty box is a fault rather than an empty paper',
+  Q.parseQuestions('   ').faults, ['no questions were given'])
+
+// The join between the two halves, and the assertion most worth having: a
+// parser whose output questionStructurallyOk refused would be no use at all.
+eq('what the parser returns passes the check it is handed to',
+  Q.questionStructurallyOk(parsed.questions[0], new Set()), null)
+
 // --- minutes ------------------------------------------------------------
 
 eq('a short piece still takes a minute', Q.readingMinutes(40), 1)

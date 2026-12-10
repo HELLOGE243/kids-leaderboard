@@ -20485,6 +20485,23 @@ form[aria-busy="true"] input, form[aria-busy="true"] select { opacity: 0.6; curs
 }
 .qp-count { font-size: 0.74rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 
+/* The two halves of the work, as a pair of buttons rather than a select.
+   It is the first choice on the screen and it changes what the rest of the
+   form asks for, so it is worth the room: a dropdown would hide the fact
+   that there is a second way to use this screen at all. */
+.qp-modes {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  margin: 0 0 12px; padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+.qp-modes .qp-guide { flex: 1 1 260px; min-width: 200px; }
+/* The format in the hint line, set apart from the prose around it. */
+.qp-count code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.86em; padding: 0 3px; border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
 /* What came back. Green when it was banked, red when nothing was saved -
    and the distinction matters more than it looks, because a refusal here
    means a teacher's passage is still sitting in the box unsaved. */
