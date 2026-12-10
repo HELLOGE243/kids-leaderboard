@@ -24,8 +24,10 @@
   things in the shop; XP would buy nothing, which is the point - it is the
   record of having turned up.
 
-  Numbers here are invented. See the notes at the bottom of the page for what
-  each one would have to come from.
+  Numbers here are invented. Score, the band average and the distribution all
+  exist today - the quest hands each paper to the homework player, so every
+  attempt is an ordinary homework attempt with per-question statistics behind
+  it. XP does not: there is no experience or level anywhere in the app.
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -200,7 +202,13 @@
   .dist-foot strong { color: var(--text); }
 
   /* --- actions ----------------------------------------------------------- */
-  .acts { display: flex; gap: 10px; justify-content: center; margin-top: 20px; flex-wrap: wrap; }
+  /* Stacked, not side by side. These are not a pair of equal choices: going
+     through the answers is the one worth taking, and leaving is the one you
+     take when you are done. A row puts them at the same weight. */
+  .acts {
+    display: flex; flex-direction: column; gap: 10px; align-items: stretch;
+    margin: 20px auto 0; max-width: 420px;
+  }
   .btn {
     font-family: var(--font-pixel); font-size: 0.62rem; letter-spacing: 0.5px;
     padding: 14px 18px; border-radius: 8px; cursor: pointer;
@@ -216,18 +224,9 @@
     background: rgba(255,255,255,0.03); border: 1px dashed #3a4a7a;
     display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   }
-  .next-txt { flex: 1 1 200px; font-size: 0.8rem; }
-  .next-txt b { font-family: var(--font-display); }
-  .next-txt span { display: block; color: var(--text-dim); font-size: 0.72rem; margin-top: 2px; }
-
-  .notes {
-    max-width: 860px; margin: 40px auto 0; padding: 16px 18px;
-    border-top: 1px solid #2a3a66; color: var(--text-dim); font-size: 0.78rem;
-    line-height: 1.6;
-  }
-  .notes h2 { font-family: var(--font-pixel); font-size: 0.6rem; color: var(--text); margin: 0 0 10px; }
-  .notes li { margin-bottom: 6px; }
-  .notes code { color: var(--token); font-size: 0.9em; }
+  .next-txt { flex: 1 1 200px; font-size: 0.95rem; }
+  .next-txt b { font-family: var(--font-display); font-size: 1.05rem; }
+  .next-txt span { display: block; color: var(--text-dim); font-size: 0.85rem; margin-top: 4px; }
 
   @media (max-width: 560px) {
     .stats { grid-template-columns: 1fr; }
@@ -247,7 +246,7 @@
   <div class="head">
     <span class="head-kicker">QUEST COMPLETE</span>
     <h1 class="head-title">The flower we throw away</h1>
-    <p class="head-sub">News &middot; Year 6 &middot; Tuesday 10 December</p>
+    <p class="head-sub">News &middot; Year 6 &middot; Thursday 10 December</p>
   </div>
 
   <!-- The experience bar. Fills from where they were to where they are. -->
@@ -316,33 +315,8 @@
 
   <div class="acts">
     <button class="btn btn-outline">GO THROUGH THE ANSWERS</button>
-    <button class="btn btn-outline">BACK TO THE QUEST</button>
+    <button class="btn btn-outline">BACK TO QUEST HOME</button>
   </div>
-</div>
-
-<div class="notes">
-  <h2>WHAT IS REAL AND WHAT IS NOT</h2>
-  <ul>
-    <li><strong>Score, average and the distribution</strong> are all available
-      today. The quest hands each paper to the homework player, so every
-      attempt is already an ordinary homework attempt with per-question
-      statistics behind it &mdash; which is where the existing results screen
-      gets its class comparison and percentile from.</li>
-    <li><strong>The average and the curve are the band, not the class.</strong>
-      The whole of Year 6 reads the same three papers, which is the only reason
-      a daily distribution has enough people in it to mean anything. A single
-      class of eight would make a curve out of eight dots.</li>
-    <li><strong>XP does not exist.</strong> There is no experience or level
-      anywhere in the app &mdash; there are coins, which buy things in the
-      shop, and tokens. The numbers above are invented, and the open questions
-      are: what earns XP, whether it is only the quest or everything, what a
-      level is worth, and whether a child who reads badly every day still
-      levels up. I would argue yes &mdash; that is the difference between XP
-      and coins, and it is why XP should buy nothing.</li>
-    <li><strong>The percentile here is today's band</strong>, not the
-      historical one the homework screen shows. Both are defensible; today's is
-      the one that makes a daily paper feel like a daily contest.</li>
-  </ul>
 </div>
 
 <script>
