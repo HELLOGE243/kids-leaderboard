@@ -219,46 +219,151 @@ function passageFitsBand(text, band) {
 }
 
 /**
- * The six question types, in the order a paper asks them.
+ * Every question type a paper may contain.
  *
- * Left to itself a model writes six detail-retrieval questions, because those
- * are the easiest to write and to mark. A Cambridge paper does not: it opens
- * on the whole piece, works through located detail, and closes on what the
- * writer was doing. Specifying the mix is what makes it a paper rather than a
- * quiz, so the mix is checked rather than requested.
+ * Wider than the old six, because the old six were a guess at what a reading
+ * paper asks and the real papers ask more than that. Taken from OC and
+ * selective papers: how a character feels, the impression a passage gives of
+ * somebody, what the language itself is doing, what the writer is up to.
+ * "The language used by the Phoenix is repetitive and limited / is copied from
+ * that of the children / is a mixture of formal and less formal styles" is a
+ * question the old list had no name for, so it could not be asked for.
  */
-const QUESTION_PLAN = ['gist', 'detail', 'detail', 'inference', 'vocabulary', 'purpose']
+const QUESTION_TYPES = [
+  'gist', 'theme', 'detail', 'inference', 'feeling', 'vocabulary', 'language', 'purpose',
+]
 
 /**
- * The types a paper must contain at least one of, whatever else it has.
+ * The three kinds of work a paper has to ask for, and the types that do each.
  *
- * The plan above is still what gets asked for, and most papers will carry the
- * full Cambridge mix. This is the narrower question of what makes a paper
- * publishable rather than thrown away, and it is deliberately only two.
+ * Grouped rather than listed because the types inside a group are the same
+ * question wearing different clothes. "How does Mikey feel about crossing the
+ * river" and "what does the Medicare example suggest" are both asking a reader
+ * to go past what the passage states, and a paper that has one does not need
+ * the other to be a paper.
+ */
+const QUESTION_GROUPS = {
+  literal: ['detail'],
+  inferential: ['inference', 'feeling', 'gist', 'theme'],
+  language: ['vocabulary', 'language', 'purpose'],
+}
+
+/**
+ * The six types one paper asks, in order.
  *
- * It used to be gist, inference, vocabulary and purpose, and that spec and the
- * giveaway gate could not both be satisfied. That gate has since been removed
- * - it asked a model to answer each question with the passage withheld and
- * threw the question away if it got it right, which sounds like the right test
- * for a detail or an inference
- * question, and close to impossible for the other three. A vocabulary-in-
- * context question asks what a word means, and a model knows what the word
- * means without reading anything; gist and purpose hand most of the answer to
- * the options. One night's measured rejections:
+ * Varies between papers, which the fixed list it replaces did not. A fixed
+ * plan meant every passage in the bank asked gist, detail, detail, inference,
+ * vocabulary, purpose, in that order - so a child doing three a day for a week
+ * met the same paper twenty-one times with the words changed. The variation is
+ * the point of the mix, not a decoration on it.
+ *
+ * Deterministic from the seed rather than random, so the same passage asks the
+ * same mix every time it is built. A night that retries a slot must not get a
+ * different paper shape on the second attempt, and a test must be able to say
+ * what it expects.
+ *
+ * One from each group first, so the paper is publishable by construction
+ * rather than by luck, and the rest drawn from the whole pool with nothing
+ * appearing three times.
+ *
+ * @param {string} seed anything stable about the paper - its source key
+ * @returns {string[]} six types
+ */
+function questionPlan(seed) {
+  // A small deterministic generator. Not for anything that needs to be
+  // unguessable; it needs to be stable and to spread, and it does both.
+  let h = 2166136261
+  for (const ch of String(seed || 'cleverspace')) {
+    h ^= ch.charCodeAt(0)
+    h = Math.imul(h, 16777619)
+  }
+  const next = () => {
+    h ^= h << 13; h >>>= 0
+    h ^= h >>> 17
+    h ^= h << 5; h >>>= 0
+    return h / 4294967296
+  }
+  const pick = (list) => list[Math.floor(next() * list.length) % list.length]
+
+  const plan = Object.keys(QUESTION_GROUPS).map((g) => pick(QUESTION_GROUPS[g]))
+  const counts = () => plan.reduce((m, t) => Object.assign(m, { [t]: (m[t] || 0) + 1 }), {})
+  let guard = 0
+  while (plan.length < 6 && guard++ < 200) {
+    const t = pick(QUESTION_TYPES)
+    if ((counts()[t] || 0) >= 2) continue
+    plan.push(t)
+  }
+  // A short draw cannot happen with eight types and a cap of two, but a plan
+  // of five would silently ask for five questions, so it is topped up rather
+  // than trusted.
+  while (plan.length < 6) plan.push('detail')
+
+  // Shuffled so the required three are not always the first three.
+  for (let i = plan.length - 1; i > 0; i--) {
+    const k = Math.floor(next() * (i + 1)) % (i + 1)
+    const tmp = plan[i]; plan[i] = plan[k]; plan[k] = tmp
+  }
+  return plan
+}
+
+/**
+ * The order a paper asks in when nothing has said otherwise.
+ *
+ * Kept because it is what the prompt shows the model as an example of the
+ * shape of a type name, and because a caller with no paper to seed from needs
+ * something to ask for.
+ */
+const QUESTION_PLAN = questionPlan('')
+
+/**
+ * What a paper must ask before it is worth setting: one of each group.
+ *
+ * It was two types, detail and inference, and the narrowing was forced rather
+ * than chosen. The giveaway gate - which put every question to a model with
+ * the passage withheld and binned it if the model answered - refused
+ * vocabulary, gist and purpose questions far more often than the other two,
+ * because a model knows what a word means without reading anything and gist
+ * hands most of the answer to the options. One night's measured rejections:
  *
  *     vocabulary 56   gist 39   purpose 36   inference 35   detail 14
  *
- * "no vocabulary question" was the commonest reason a finished paper was
- * discarded. So every night produced nothing, for six weeks, while the gate
- * and the spec each did exactly what they were written to do.
+ * "no vocabulary question" became the commonest reason a finished paper was
+ * thrown away, so the bar was dropped to the two types the gate was a fair
+ * test of. The gate is gone now, and with it the reason to ask for less.
  *
- * Detail and inference are the two the gate is a fair test of, so those are
- * the two required. A paper that also keeps its gist or vocabulary question is
- * a better paper and is set as such; a paper that lost them to the gate is
- * still six real questions about a passage, and is worth more than the empty
- * card the school has been getting instead.
+ * Three groups rather than three types, because a question about how a
+ * character feels does the same work as one about what a passage implies, and
+ * a paper holding one does not need the other. The groups are what makes the
+ * mix able to vary and the bar able to be met at the same time.
  */
-const REQUIRED_TYPES = ['detail', 'inference']
+const REQUIRED_GROUPS = Object.keys(QUESTION_GROUPS)
+
+/**
+ * The type asked for when a group has nothing in it yet.
+ *
+ * The first member of each group, which is the plainest one to ask for: a
+ * top-up round wanting an inferential question is better off asking for an
+ * inference question than for a theme.
+ */
+const REQUIRED_TYPES = REQUIRED_GROUPS.map((g) => QUESTION_GROUPS[g][0])
+
+/** The group a type belongs to, or null if it is not a type we know. */
+function groupOf(type) {
+  return REQUIRED_GROUPS.find((g) => QUESTION_GROUPS[g].includes(String(type))) || null
+}
+
+/**
+ * The groups a set of questions does not cover yet.
+ *
+ * @param {Array<object>} questions
+ * @returns {string[]} group names
+ */
+function missingGroups(questions) {
+  const have = new Set((Array.isArray(questions) ? questions : [])
+    .map((x) => groupOf(x && x.type))
+    .filter(Boolean))
+  return REQUIRED_GROUPS.filter((g) => !have.has(g))
+}
 
 /** Two questions asking the same thing in different words share a stem. */
 function questionStem(question) {
@@ -275,7 +380,7 @@ function questionStem(question) {
 function questionStructurallyOk(q, seenStems) {
   if (!q || typeof q !== 'object') return 'not an object'
   if (typeof q.question !== 'string' || q.question.trim().length < 15) return 'stem too short'
-  if (!QUESTION_PLAN.includes(q.type)) return `unknown type ${q.type}`
+  if (!QUESTION_TYPES.includes(q.type)) return `unknown type ${q.type}`
   if (!Array.isArray(q.options) || q.options.length !== 4) return 'not four options'
   if (q.options.some((o) => typeof o !== 'string' || !o.trim())) return 'blank option'
   if (!Number.isInteger(q.correct) || q.correct < 0 || q.correct > 3) return 'bad correct index'
@@ -360,9 +465,11 @@ function paperStructurallyOk(paper, opts) {
     if (bad) faults.push(`q${i + 1}: ${bad}`)
     else seen.add(questionStem(q.question))
   })
-  for (const type of REQUIRED_TYPES) {
-    if (!qs.some((q) => q && q.type === type)) faults.push(`no ${type} question`)
-  }
+  // Named as the group rather than the type, because "no language question"
+  // is a thing a teacher can act on and "no vocabulary question" sent one
+  // looking for a word when a question about what the writer is doing would
+  // have done just as well.
+  for (const group of missingGroups(qs)) faults.push(`no ${group} question`)
   return faults
 }
 
@@ -523,8 +630,14 @@ module.exports = {
   nextInCycle,
   LICENCES,
   LICENCE_NEEDS_NO_URL,
+  QUESTION_TYPES,
+  QUESTION_GROUPS,
   QUESTION_PLAN,
+  questionPlan,
+  REQUIRED_GROUPS,
   REQUIRED_TYPES,
+  groupOf,
+  missingGroups,
   bandFromYearGroup,
   passageFitsBand,
   questionStem,

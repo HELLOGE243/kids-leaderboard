@@ -820,8 +820,8 @@ function writtenQuestions() {
     ['two questions asking the same thing', (qs) => [
       qs[0], { ...qs[1], question: qs[0].question }, ...qs.slice(2),
     ], /asked before/],
-    ['six questions with no inference among them', (qs) =>
-      qs.map((q) => ({ ...q, type: 'detail' })), /no inference question/],
+    ['six questions that only ask for stated detail', (qs) =>
+      qs.map((q) => ({ ...q, type: 'detail' })), /no inferential question/],
   ]
   for (const [name, mangle, pattern] of refusals) {
     const made = job.paperFromImport({

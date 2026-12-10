@@ -241,8 +241,18 @@ eq('the hand-written reply parses as eight questions', parsed.length, 8)
 ok('the prompt asked for the passage with its tags stripped',
   !/<p>/.test(probes.find((p) => /multiple-choice/.test(p))),
   'the passage reached the model as HTML')
-ok('the prompt carries the type plan', /1\. gist[\s\S]*4\. inference[\s\S]*6\. purpose/.test(
-  probes.find((p) => /multiple-choice/.test(p))))
+// Numbered one to six, whatever the six are. The mix varies by passage now,
+// so naming the types here would be asserting this passage's seed rather than
+// that a plan was sent at all.
+{
+  const asked = probes.find((p) => /multiple-choice/.test(p))
+  const planned = [...asked.matchAll(/^(\d)\. ([a-z]+)$/gm)].map((m) => m[2])
+  eq('the prompt carries a type plan of six', planned.length, 6)
+  eq('and every type in it is one the paper check accepts',
+    planned.filter((t) => !QL.QUESTION_TYPES.includes(t)), [])
+  eq('and it covers all three groups',
+    QL.missingGroups(planned.map((t) => ({ type: t }))), [])
+}
 
 const seen = new Set()
 const rejected = []

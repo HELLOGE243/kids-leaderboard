@@ -401,9 +401,13 @@ function make(deps) {
     const wanted = topUp
       ? Math.max(onlyTypes.length * 2, Number(atLeast) || 0)
       : QUESTIONS_ASKED
+    // Seeded on the passage, so the same passage always asks the same mix
+    // and a retried slot does not change shape - but two passages do not ask
+    // the same six types in the same order, which a fixed plan made them do.
     const plan = topUp
       ? onlyTypes.map((t) => `- two ${t} questions`).join('\n')
-      : QL.QUESTION_PLAN.map((t, i) => `${i + 1}. ${t}`).join('\n')
+      : QL.questionPlan(paper.sourceKey || paper.title || '')
+        .map((t, i) => `${i + 1}. ${t}`).join('\n')
     const prompt = [
       'Here is a passage set for a school reading comprehension paper.',
       '',
@@ -621,7 +625,10 @@ function make(deps) {
     // So the types actually missing are asked for again, once. A second round
     // that fails costs one call; a discarded passage costs a book download,
     // a suitability check and eight questions.
-    const missingTypes = () => QL.REQUIRED_TYPES.filter((t) => !kept.some((q) => q.type === t))
+    // By group, not by type: a paper with a question about how a character
+    // feels is not missing its inferential question, and asking for one again
+    // would spend a round replacing something it already had.
+    const missingTypes = () => QL.missingGroups(kept).map((g) => QL.QUESTION_GROUPS[g][0])
     const missing = missingTypes()
     if (missing.length || kept.length < QUESTIONS_WANTED) {
       why.push(`topping up: ${kept.length} kept, missing ${missing.join(', ') || 'nothing but short'}`)
@@ -642,15 +649,19 @@ function make(deps) {
         // fails the paper check for the same reason it was short to begin
         // with.
         for (const type of missing) {
-          for (const q of batch.filter((c) => c && c.type === type)) {
-            if (kept.some((k) => k.type === type)) break
+          const group = QL.groupOf(type)
+          for (const q of batch.filter((c) => c && QL.groupOf(c.type) === group)) {
+            if (kept.some((k) => QL.groupOf(k.type) === group)) break
             if (kept.length >= QUESTIONS_WANTED) {
               // Full, and still missing a type the paper must have. What makes
               // way is a question of a type the paper does not require - a
               // gist, vocabulary or purpose one - because dropping a detail or
               // an inference question to make room for a detail or an
               // inference question would be a swap for its own sake.
-              const spare = kept.findIndex((k) => !QL.REQUIRED_TYPES.includes(k.type))
+              // What makes way is a question whose group is already covered
+              // twice over, so no group is emptied to fill another.
+              const spare = kept.findIndex((k) => kept
+                .filter((o) => QL.groupOf(o.type) === QL.groupOf(k.type)).length > 1)
               if (spare < 0) break
               why.push(`made room for a ${type} question by dropping a ${kept[spare].type} one`)
               kept.splice(spare, 1)

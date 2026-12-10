@@ -222,15 +222,15 @@ eq('five questions is refused',
 // The type mix is the difference between a paper and a quiz, so a set of six
 // detail questions must be refused even though every one of them is sound.
 //
-// Only inference is named now. What a paper must carry was relaxed to detail
-// and inference - see REQUIRED_TYPES for the measurements behind that - but a
-// paper that asks the same thing six times over is still not a paper.
+// What a paper must carry is one question from each of three groups - see
+// REQUIRED_GROUPS - so six of anything fails on the two groups it left empty.
 const allDetail = Q.paperStructurallyOk({
   ...goodPaper,
   questions: sixQuestions.map((q, i) => ({ ...q, type: 'detail', question: `Detail question ${i} about the passage?` })),
 })
-ok('six detail questions are refused for the missing inference question',
-  allDetail.includes('no inference question'), JSON.stringify(allDetail))
+eq('six detail questions are refused for the two groups they never ask',
+  allDetail.filter((f) => /^no /.test(f)),
+  ['no inferential question', 'no language question'])
 
 // The other half of that decision, and the one that changes what the school
 // gets: a paper the giveaway gate has stripped of its gist, vocabulary and
@@ -245,7 +245,37 @@ const noTrimmings = Q.paperStructurallyOk({
     question: `${i < 4 ? 'Detail' : 'Inference'} question ${i} about the passage?`,
   })),
 })
-eq('detail and inference alone make a publishable paper', noTrimmings, [])
+eq('detail and inference alone are no longer a publishable paper', noTrimmings,
+  ['no language question'])
+
+// Three groups, met by three types that were never on the old required list.
+// This is the width the giveaway gate used to make impossible: a question
+// about how somebody feels does the inferential work, and one about what the
+// writer is doing does the language work.
+eq('a feeling question and a purpose question carry their groups',
+  Q.paperStructurallyOk({
+    ...goodPaper,
+    questions: sixQuestions.map((q, i) => ({
+      ...q,
+      type: ['detail', 'detail', 'feeling', 'theme', 'purpose', 'language'][i],
+      question: `Question ${i} about the passage, in its own words?`,
+    })),
+  }), [])
+
+// Every type the generator may ask for has to be a type a paper may contain,
+// or the mix would ask for questions the check then refuses.
+eq('every planned type is a known type',
+  Q.questionPlan('any-seed').filter((t) => !Q.QUESTION_TYPES.includes(t)), [])
+eq('every type belongs to exactly one group',
+  Q.QUESTION_TYPES.filter((t) => !Q.groupOf(t)), [])
+eq('a plan always covers all three groups',
+  Q.missingGroups(Q.questionPlan('another-seed').map((t) => ({ type: t }))), [])
+eq('a plan is always six questions', Q.questionPlan('x').length, 6)
+eq('the same passage always asks the same mix',
+  Q.questionPlan('steady').join(), Q.questionPlan('steady').join())
+ok('two passages do not ask the same mix',
+  Q.questionPlan('one').join() !== Q.questionPlan('two').join(),
+  Q.questionPlan('one').join())
 
 ok('an unknown genre is refused', Q.paperStructurallyOk({ ...goodPaper, genre: 'poetry' }).includes('unknown genre poetry'))
 ok('a missing attribution is refused', Q.paperStructurallyOk({ ...goodPaper, attribution: '' }).includes('no attribution'))
