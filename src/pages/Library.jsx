@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import SpeakButton from '../components/SpeakButton.jsx'
+import BookShelf from '../components/BookShelf.jsx'
 import { RichText } from '../components/RichTextEditor.jsx'
 import { getLibraryWorks, bylineFor, suitsYear } from '../data/library.js'
 import { getLibraryNews, getLibraryBook } from '../data/store.js'
@@ -7,10 +8,12 @@ import { getLibraryNews, getLibraryBook } from '../data/store.js'
 /**
  * The library: what the school is reading, and what it has written.
  *
- * Three shelves. Peer works are pieces a teacher thought the rest of the
- * school should read - a child learns more from another child's paragraph
- * that works than from being told what a good paragraph looks like. The
- * reading list and the book of the week are chosen by the school.
+ * Four shelves now. "My books" is the one with work in it - a novel set a
+ * chapter a day, read here rather than taken home - and it opens first for
+ * that reason. Peer works are pieces a teacher thought the rest of the school
+ * should read; a child learns more from another child's paragraph that works
+ * than from being told what a good paragraph looks like. The reading list and
+ * the book of the week are invitations, and stay invitations.
  *
  * Everything here can be read aloud, because the point of a library is that
  * you can get at what is in it.
@@ -21,7 +24,7 @@ import { getLibraryNews, getLibraryBook } from '../data/store.js'
  * @param {boolean} [props.embedded] true when the Reading Room is drawing the header
  */
 function Library({ student, onBack, embedded = false }) {
-  const [shelf, setShelf] = useState('works')
+  const [shelf, setShelf] = useState('books')
   const [works, setWorks] = useState(null)
   const [open, setOpen] = useState(null)
 
@@ -53,6 +56,7 @@ function Library({ student, onBack, embedded = false }) {
 
       <nav className="lib-tabs">
         {[
+          ['books', 'My books'],
           ['works', `Peer works${works ? ` (${works.length})` : ''}`],
           ['news', `Reading list${news.length ? ` (${news.length})` : ''}`],
           ['book', 'Book of the week'],
@@ -64,6 +68,12 @@ function Library({ student, onBack, embedded = false }) {
           >{label}</button>
         ))}
       </nav>
+
+      {shelf === 'books' && (
+        <section className="lib-shelf">
+          <BookShelf student={student} />
+        </section>
+      )}
 
       {shelf === 'works' && (
         <section className="lib-shelf">

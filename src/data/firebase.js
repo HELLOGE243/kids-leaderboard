@@ -2549,6 +2549,122 @@ export async function unpublishLibraryWork(id) {
   }
 }
 
+// ------------------------------------------------------------
+// The library's books
+//
+// A book is one small document for what it is, plus one document per chapter
+// for the text of it.
+//
+// It cannot go in the shared content the way the reading list does. That
+// document is loaded in full by every student on every sign-in, and it has
+// already been refused a single new field this term for being over
+// Firestore's index ceiling - a novel in it would take the whole app down,
+// not just the books. Splitting the chapters out again is for the same
+// reason one step down: a 300-page book is past the 1 MB a document holds,
+// and a child reading chapter three should not be made to fetch chapter
+// thirty.
+//
+// So the shelf costs one read and the chapter being read costs one more.
+// ------------------------------------------------------------
+const LIBRARY_BOOKS = 'libraryBooks'
+const BOOK_CHAPTERS = 'chapters'
+
+/** Firestore takes 500 writes in a batch; a book is written in runs of this. */
+const BATCH_LIMIT = 400
+
+/**
+ * Puts a book on the shelf: the record of it, and all its chapters.
+ *
+ * The chapters go first and the book record last. Written the other way
+ * round, a part-written book - a dropped connection halfway through a
+ * 40-chapter novel - would appear on every child's shelf advertising
+ * chapters that were not there. This way the worst case is some orphaned
+ * chapter documents nobody can reach, which costs a little storage and
+ * nothing else.
+ *
+ * @param {object} book the record: id, title, author, yearBand, startDate,
+ *   chapterCount, cover, and a chapters index of {n, title, words, pages}
+ * @param {Array<{n: number, title: string, paragraphs: string[]}>} chapters
+ * @returns {Promise<string|null>} the book's id, or null if it did not save
+ */
+export async function saveLibraryBookDoc(book, chapters) {
+  const id = String(book?.id || `book-${Date.now()}`)
+  try {
+    const list = Array.isArray(chapters) ? chapters : []
+    for (let i = 0; i < list.length; i += BATCH_LIMIT) {
+      const batch = writeBatch(db)
+      for (const ch of list.slice(i, i + BATCH_LIMIT)) {
+        const n = Math.floor(Number(ch?.n) || 0)
+        if (n < 1) continue
+        batch.set(doc(db, LIBRARY_BOOKS, id, BOOK_CHAPTERS, String(n)), {
+          n,
+          title: String(ch.title || `Chapter ${n}`),
+          // Stored as an array of paragraphs rather than one blob of HTML:
+          // the reader lays them out into pages itself, and a paragraph is
+          // the unit it lays out. Joining them here would mean splitting
+          // them again on every open, by guessing where they had been.
+          paragraphs: (ch.paragraphs || []).map((p) => String(p)),
+        })
+      }
+      await batch.commit()
+    }
+    await setDoc(doc(db, LIBRARY_BOOKS, id), { ...book, id })
+    return id
+  } catch (e) {
+    console.error('Firestore: could not save that book:', e?.code || e)
+    return null
+  }
+}
+
+/** Every book on the shelf. The records only - no chapter text. */
+export async function loadLibraryBooks() {
+  try {
+    const snap = await getDocs(collection(db, LIBRARY_BOOKS))
+    return snap.docs
+      .map((d) => d.data())
+      .sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')))
+  } catch (e) {
+    console.warn('Firestore: could not read the book shelf:', e?.code || e)
+    return []
+  }
+}
+
+/** One chapter's text. @returns {Promise<object|null>} */
+export async function loadBookChapter(bookId, n) {
+  try {
+    const snap = await getDoc(
+      doc(db, LIBRARY_BOOKS, String(bookId), BOOK_CHAPTERS, String(Math.floor(Number(n) || 0))))
+    return snap.exists() ? snap.data() : null
+  } catch (e) {
+    console.warn('Firestore: could not read that chapter:', e?.code || e)
+    return null
+  }
+}
+
+/**
+ * Takes a book off the shelf, chapters and all.
+ *
+ * The record goes first here, which is the opposite of the write order and
+ * for the same reason: whichever half fails, no child is left looking at a
+ * book whose chapters have gone.
+ */
+export async function deleteLibraryBookDoc(bookId) {
+  const id = String(bookId)
+  try {
+    await deleteDoc(doc(db, LIBRARY_BOOKS, id))
+    const snap = await getDocs(collection(db, LIBRARY_BOOKS, id, BOOK_CHAPTERS))
+    for (let i = 0; i < snap.docs.length; i += BATCH_LIMIT) {
+      const batch = writeBatch(db)
+      for (const d of snap.docs.slice(i, i + BATCH_LIMIT)) batch.delete(d.ref)
+      await batch.commit()
+    }
+    return true
+  } catch (e) {
+    console.warn('Firestore: could not remove that book:', e?.code || e)
+    return false
+  }
+}
+
 /** Drops all aggregate subscriptions (called on sign-out). */
 export function unsubscribeAggregates() {
   for (const k of Object.keys(_lbUnsub)) {

@@ -19,7 +19,7 @@ import QuestionInbox from '../components/QuestionInbox.jsx'
 import LibraryAdmin from '../components/LibraryAdmin.jsx'
 import QuestAdmin from '../components/QuestAdmin.jsx'
 import QuestPassages from '../components/QuestPassages.jsx'
-import ReadingsAdmin from '../components/ReadingsAdmin.jsx'
+import BooksAdmin from '../components/BooksAdmin.jsx'
 import { adminAction } from '../data/auth.js'
 import SubmissionArchive from '../components/SubmissionArchive.jsx'
 import '../teacher-dashboard.css'
@@ -1049,14 +1049,26 @@ function TeacherDashboard({ teacher, isAdmin, onLogout }) {
             </details>
             )}
 
+            {/* Admins only, because the rules say so. A book is set for a
+                whole year band and its chapters are what every child in that
+                band reads, so firestore.rules allows only an admin to write
+                libraryBooks - and a panel a teacher can fill in but not save
+                is worse than no panel. */}
+            {isAdmin && (
             <details className="td2-card" style={{ marginTop: 16 }}>
-              <summary className="td2-h2">Daily readings · the reading challenge</summary>
+              <summary className="td2-h2">Books · a chapter a day</summary>
               <p className="td2-muted td2-small" style={{ margin: '8px 0 12px' }}>
-                One piece a day, which every student is asked to read. Separate from the library's
-                reading list on purpose: that one is an invitation, this one is the work.
+                A novel as a PDF, cut into its chapters and set one a day from a date you choose.
+                Students read it in the Library, a page at a time, and a page will not turn until
+                there has been time to read it &mdash; so the tick at the end of a chapter means
+                somebody sat through it rather than scrolled past it. <strong>Check the chapter
+                split before you save:</strong> it is read off somebody else&rsquo;s typesetting
+                and it is confidently wrong on some books, which the word count of each chapter
+                will show you at a glance.
               </p>
-              <ReadingsAdmin onChanged={forceRefresh} />
+              <BooksAdmin onChanged={forceRefresh} teacherName={teacher?.name || ''} />
             </details>
+            )}
 
             <details className="td2-card" style={{ marginTop: 16 }}>
               <summary className="td2-h2">Submission archive · recovery</summary>

@@ -12,8 +12,10 @@ import Battlegrounds from './Battlegrounds.jsx'
 import VocabularyBank from './VocabularyBank.jsx'
 import ReadingRoom from './ReadingRoom.jsx'
 import { getClassesForStudent, getOrganisation, getStudentById, getLeaderboard, getHomeworkLeaderboard, getActiveTerm, addScore, getTestEventsForClass, getScoresForStudentInClass, getRankingForStudentInClass, getHomeworkWeeklyStats, getTopicsForClass, getQuizzesForTopic, isQuizUnlocked, getAttemptForQuiz, getPendingHomeworkCount, getNewCourseCount, getDueDojoCards, getStudentFeedData, getSchoolNewsfeed, getPurchasedTracks, getPastLeaderboards, onDataChange, onBroadcast,
-  getOutstandingReadings,
+  getBookLog,
 } from '../data/store.js'
+import { getBooks, todayKey as bookDayKey } from '../data/books.js'
+import { owedChapters } from '../data/bookReader.js'
 import { playClick, playCoinSound, playTrack, stopTrack, getCurrentTrackId, isMuted, toggleMute, MUSIC_TRACKS } from '../utils/soundManager.js'
 
 function FlipDigit({ value }) {
@@ -328,11 +330,22 @@ function Portal({ user, onLogout }) {
   const homeworkStatus = useMemo(() => getPendingHomeworkCount(user.id), [user.id, refresh])
   const newCourseCount = useMemo(() => getNewCourseCount(user.id), [user.id, refresh])
   const dojoDueCount = useMemo(() => getDueDojoCards(user.id).length, [user.id, refresh])
-  // What is still owed, today's included: a challenge should show a number
-  // that goes down when you read.
+  // Chapters still owed, today's included: a badge should show a number that
+  // goes down when you read.
+  //
+  // The shelf is fetched rather than read out of the shared record, because a
+  // book is too big to live there - see data/books.js. It is a handful of
+  // small documents and it is re-read when anything else refreshes, so the
+  // badge drops as soon as a chapter is finished.
+  const [bookShelf, setBookShelf] = useState([])
+  useEffect(() => {
+    let alive = true
+    getBooks().then((rows) => { if (alive) setBookShelf(rows) })
+    return () => { alive = false }
+  }, [refresh])
   const readingsDue = useMemo(
-    () => getOutstandingReadings(user.id, student?.yearGroup).length,
-    [user.id, student?.yearGroup, refresh])
+    () => owedChapters(bookShelf, getBookLog(user.id), bookDayKey(), student?.yearGroup).length,
+    [bookShelf, user.id, student?.yearGroup, refresh])
   const feedData = useMemo(() => getStudentFeedData(user.id), [user.id, refresh])
   const newsfeed = useMemo(() => getSchoolNewsfeed(user.orgId), [user.orgId, refresh])
 

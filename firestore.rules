@@ -305,6 +305,33 @@ service cloud.firestore {
       allow create, update, delete: if isTeacher();
     }
 
+    // --- The library's books -----------------------------------------------
+    // A novel set a chapter a day: one small document for what the book is,
+    // and one per chapter for the text of it.
+    //
+    // Everyone signed in reads it, and only an admin writes it. Reading is
+    // wide open on purpose and it is worth saying why, because the quest's
+    // papers next door are the opposite: those documents hold the answers to
+    // questions a child is about to be asked, so a student who could read
+    // them could read the answers. A chapter of a novel holds the chapter of
+    // the novel. There is nothing in here to leak - a child reading ahead has
+    // read ahead, which is a thing to be pleased about.
+    //
+    // Only an admin writes, not any teacher, because putting a book on the
+    // shelf sets it for a whole year band and the chapter text is what every
+    // one of them reads. Nothing a student does touches these documents: what
+    // they have read is in their own record, which is also what stops a
+    // reading log from being a list every child in the band rewrites at once.
+    match /libraryBooks/{bookId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+
+      match /chapters/{chapterNo} {
+        allow read: if signedIn();
+        allow write: if isAdmin();
+      }
+    }
+
     // --- Guided writing sessions -------------------------------------------
     // What the coach said to one child on one piece, and how many turns they
     // have spent. The child writes their own and nobody else's; their
