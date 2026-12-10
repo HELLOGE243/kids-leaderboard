@@ -788,6 +788,10 @@ function make(deps) {
    */
   function passageShell(input, questionsBy) {
     const text = String(input.text || '').trim()
+    // Counted once and passed on. readingMinutes takes a word count, not the
+    // text - handed the text it returns NaN, which is what every teacher
+    // passage banked before this carried as its reading time.
+    const words = QL.wordCount(text)
     return {
       genre: String(input.genre || ''),
       band: String(input.band || ''),
@@ -796,9 +800,9 @@ function make(deps) {
       attribution: String(input.attribution || '').trim(),
       licence: String(input.licence || ''),
       sourceUrl: String(input.sourceUrl || '').trim() || null,
-      readability: { fk: QL.fkGrade(text), words: QL.wordCount(text) },
-      wordCount: QL.wordCount(text),
-      minutes: QL.readingMinutes(text),
+      readability: { fk: QL.fkGrade(text), words },
+      wordCount: words,
+      minutes: QL.readingMinutes(words),
       source: 'teacher',
       questionsBy,
       writtenBy: String(input.writtenBy || '').trim() || null,

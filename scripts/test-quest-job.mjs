@@ -734,6 +734,7 @@ const TEACHER_PASSAGE = {
   eq('with six questions', out.paper?.questions.length, 6)
   eq('marked as a teacher\'s rather than the generator\'s', out.paper?.source, 'teacher')
   ok('the reading level is measured', typeof out.paper?.readability.fk === 'number')
+  eq('and the reading time is minutes rather than NaN', out.paper?.minutes, 3)
   ok('and nothing is objected to', out.advisory.length === 0, JSON.stringify(out.advisory))
   ok('the questions went past the giveaway gate like any other',
     // The log keeps the first sixty characters of a prompt, which for the
@@ -846,6 +847,13 @@ function writtenQuestions() {
   eq('with their six questions', out.paper?.questions.length, 6)
   eq('recorded as theirs rather than the model\'s', out.paper?.questionsBy, 'teacher')
   eq('still marked as a teacher\'s passage', out.paper?.source, 'teacher')
+  // readingMinutes takes a word count, not the text. Handed the text it
+  // returns NaN, which every teacher passage banked before this carried as
+  // its reading time - and NaN is not a thing a screen can print. Asserted
+  // on both teacher paths, because the shell they share is where it lived.
+  eq('the reading time is a number of minutes, not NaN', out.paper?.minutes, 3)
+  eq('and the word count agrees with the readability block',
+    out.paper?.wordCount, out.paper?.readability.words)
   ok('the reading level is measured all the same',
     typeof out.paper?.readability.fk === 'number')
 
