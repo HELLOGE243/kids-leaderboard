@@ -17822,6 +17822,25 @@ form[aria-busy="true"] input, form[aria-busy="true"] select { opacity: 0.6; curs
 .theme-light .rim-chip, .theme-light .rim-btn-ghost { color: #475569; border-color: rgba(0,0,0,.15); }
 @media (max-width: 480px) { .rim-issues { grid-template-columns: 1fr; } .rim { padding: 22px 16px 16px; } }
 
+/* ===== Ask Teacher confirmation (components/AskTeacherConfirm.jsx) =====
+   Narrower than the report popup: it asks one thing. The tick box is a wide
+   target of its own, deliberately away from the Send button, because a
+   confirm button sitting under the thumb that just tapped Ask Teacher is no
+   confirmation at all. */
+.atc { width: min(430px, calc(100vw - 32px)); }
+.atc-body { margin: 14px 0 0; font-size: .95rem; line-height: 1.55; color: #cbd5e1; }
+.atc-note { margin: 8px 0 0; font-size: .85rem; color: #a0aec0; font-style: italic; }
+.atc-check {
+  display: flex; align-items: flex-start; gap: 11px; margin-top: 18px;
+  padding: 13px 14px; border-radius: 12px; cursor: pointer;
+  background: rgba(255,171,0,.08); border: 2px solid rgba(255,171,0,.3);
+}
+.atc-check:hover { border-color: rgba(255,171,0,.55); }
+.atc-check input { flex: none; width: 21px; height: 21px; margin: 0; accent-color: #ffab00; cursor: pointer; }
+.atc-check span { font-size: .92rem; font-weight: 700; line-height: 1.35; }
+.theme-light .atc-body { color: #475569; }
+.theme-light .atc-note { color: #64748b; }
+
 /* ===== Revision Dojo: gold & purple glow theme (matches the grand hall) ===== */
 .dojo-title {
   color: #fff4c8;

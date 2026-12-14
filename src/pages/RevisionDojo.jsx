@@ -29,6 +29,7 @@ import {
 } from '../data/store.js'
 import { authedFetch } from '../data/auth.js'
 import ReportIssueModal from '../components/ReportIssueModal.jsx'
+import AskTeacherConfirm from '../components/AskTeacherConfirm.jsx'
 import AnsweredQuestions from '../components/AnsweredQuestions.jsx'
 
 /**
@@ -371,6 +372,9 @@ function RevisionDojo({ user, onBack, onNavigateToQuiz, initialTab }) {
   }, [user.id, refresh, tab])
 
   const [askViewCard, setAskViewCard] = useState(null)
+  // The card Ask for Help is being confirmed for. Held as the card itself,
+  // because confirming moves the deck on and currentCard will have changed.
+  const [askConfirmCard, setAskConfirmCard] = useState(null)
   const [askSel, setAskSel] = useState(-1)
   const [askAnswered, setAskAnswered] = useState(false)
   const [askResult, setAskResult] = useState(null)
@@ -894,7 +898,7 @@ Return ONLY valid JSON:
                           // wrong one, which is where the course is worth
                           // something.
                           leftContent: !answered
-                            ? <button className="qt-action-btn-left" onClick={() => { markDojoAskTeacher(currentCard.id); askTeacherAboutCard(user.id, currentCard); nextCard() }}>Ask for Help</button>
+                            ? <button className="qt-action-btn-left" onClick={() => setAskConfirmCard(currentCard)}>Ask for Help</button>
                             : result === 'correct' ? null
                             : <TrainingDojoLauncher
                                 key={currentCard.id}
@@ -1257,6 +1261,19 @@ Return ONLY valid JSON:
           onClose={() => setReportOpen(null)}
           onSubmit={({ type, details, option }) => {
             reportQuestionError(reportOpen.sourceId || '', reportOpen.qIndex || 0, user.id, type, details, { source: 'dojo', option, questionId: reportOpen.questionId })
+          }}
+        />
+      )}
+
+      {askConfirmCard && (
+        <AskTeacherConfirm
+          questionLabel={askConfirmCard.quizTitle || ''}
+          note="The hall will move on to your next card."
+          onClose={() => setAskConfirmCard(null)}
+          onConfirm={() => {
+            markDojoAskTeacher(askConfirmCard.id)
+            askTeacherAboutCard(user.id, askConfirmCard)
+            nextCard()
           }}
         />
       )}

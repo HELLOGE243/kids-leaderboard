@@ -26,6 +26,7 @@ import {
 } from '../data/store.js'
 import { RichText } from '../components/RichTextEditor.jsx'
 import QuestionPassage from '../components/QuestionPassage.jsx'
+import AskTeacherConfirm from '../components/AskTeacherConfirm.jsx'
 import { useScreenGuard } from '../utils/screenGuard.js'
 import { checkExplanation, parseExplanation, generateExplanation } from '../utils/aiChat.js'
 
@@ -170,6 +171,8 @@ function QuizDashboard({ user, onBack, initialNav }) {
   const [reviewChats, setReviewChats] = useState({})
   const [reviewTokensAwarded, setReviewTokensAwarded] = useState({})
   const [askedTeacher, setAskedTeacher] = useState(() => new Set())
+  // Which question the Ask Teacher tick box is open for, or null.
+  const [askConfirm, setAskConfirm] = useState(null)
   const [tokenPopup, setTokenPopup] = useState(null)
   const [viewResults, setViewResults] = useState(null)
   const [reviewNudge, setReviewNudge] = useState(false)
@@ -822,15 +825,7 @@ function QuizDashboard({ user, onBack, initialNav }) {
                       <button
                         className={`qt-help-follow-btn qt-help-follow-ask${askedTeacher.has(qIdx) ? ' is-sent' : ''}`}
                         disabled={askedTeacher.has(qIdx)}
-                        onClick={() => {
-                          const card = addDojoCard(user.id, q, 'quiz', quiz.id, qIdx, { className: '', courseName: '', quizTitle: quiz.title || '' })
-                          if (card?.id) markDojoAskTeacher(card.id)
-                          // The card is their own deck; this is the question
-                          // reaching a teacher. The button has always said it
-                          // was sent - until now nothing was.
-                          sendQuestionToTeachers(user.id, q, quiz.id, qIdx)
-                          setAskedTeacher((prev) => new Set(prev).add(qIdx))
-                        }}
+                        onClick={() => setAskConfirm(qIdx)}
                       >{askedTeacher.has(qIdx) ? 'Sent to your teacher ✓' : 'I still don’t get it — ask my teacher'}</button>
                     </div>
                   )}
@@ -860,6 +855,22 @@ function QuizDashboard({ user, onBack, initialNav }) {
         </div>
         {tokenPopup && (
           <div className="qt-token-popup">{tokenPopup}</div>
+        )}
+        {askConfirm !== null && (
+          <AskTeacherConfirm
+            questionLabel={`Question ${askConfirm + 1}`}
+            onClose={() => setAskConfirm(null)}
+            onConfirm={() => {
+              const aq = quiz.questions[askConfirm]
+              const card = addDojoCard(user.id, aq, 'quiz', quiz.id, askConfirm, { className: '', courseName: '', quizTitle: quiz.title || '' })
+              if (card?.id) markDojoAskTeacher(card.id)
+              // The card is their own deck; this is the question
+              // reaching a teacher. The button has always said it
+              // was sent - until now nothing was.
+              sendQuestionToTeachers(user.id, aq, quiz.id, askConfirm)
+              setAskedTeacher((prev) => new Set(prev).add(askConfirm))
+            }}
+          />
         )}
       </div>
     )

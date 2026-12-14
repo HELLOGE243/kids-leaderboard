@@ -3,6 +3,7 @@ import { renderMath } from '../utils/renderMath.js'
 import { prepareMath } from '../utils/mathify.js'
 import { getDojoCardsForStudent, recordCompulsoryRevisionAnswer, markDojoAskTeacher, askTeacherAboutCard, reportQuestionError, studentRecordReady, onDataChange, recordDailyRevision } from '../data/store.js'
 import ReportIssueModal from '../components/ReportIssueModal.jsx'
+import AskTeacherConfirm from '../components/AskTeacherConfirm.jsx'
 import TokenBand from '../components/TokenBand.jsx'
 import { RichText } from '../components/RichTextEditor.jsx'
 import QuestionPassage from '../components/QuestionPassage.jsx'
@@ -82,6 +83,7 @@ function SessionRevision({ user, onComplete }) {
   const burstTimer = useRef(null)
   const [particles, setParticles] = useState([])
   const [reportOpen, setReportOpen] = useState(false)
+  const [askConfirm, setAskConfirm] = useState(false)
   const [reportType, setReportType] = useState('')
   const [reportDetails, setReportDetails] = useState('')
 
@@ -463,7 +465,7 @@ function SessionRevision({ user, onComplete }) {
                   <div className="qt-bottombar">
                     <div className="qt-bottom-left">
                       {!answered && (
-                        <button className="qt-action-btn-left" onClick={handleAskForHelp}>Ask for Help</button>
+                        <button className="qt-action-btn-left" onClick={() => setAskConfirm(true)}>Ask for Help</button>
                       )}
                       {/* No training dojo here, though a missed question is
                           exactly where one would be offered anywhere else.
@@ -538,6 +540,13 @@ function SessionRevision({ user, onComplete }) {
           onSubmit={({ type, details, option }) => {
             reportQuestionError(card.sourceId || '', card.questionIndex || 0, user.id, type, details, { source: 'revision', option, questionId: card.questionId })
           }}
+        />
+      )}
+      {askConfirm && (
+        <AskTeacherConfirm
+          questionLabel={card?.quizTitle || ''}
+          onClose={() => setAskConfirm(false)}
+          onConfirm={handleAskForHelp}
         />
       )}
     </div>

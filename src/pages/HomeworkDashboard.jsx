@@ -74,6 +74,7 @@ import { parseVideoUrl } from '../utils/video.js'
 import { useScreenGuard } from '../utils/screenGuard.js'
 import { setSittingActive } from '../utils/activeSitting.js'
 import ReportIssueModal from '../components/ReportIssueModal.jsx'
+import AskTeacherConfirm from '../components/AskTeacherConfirm.jsx'
 import ClozeGapReview from '../components/ClozeGapReview.jsx'
 import ClozeText from '../components/ClozeText.jsx'
 import TrialReport from '../components/TrialReport.jsx'
@@ -414,6 +415,10 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [takingQuiz?.id])
+
+  // Which question the Ask Teacher box is open for, or null. A number, not
+  // a boolean, so the popup can name the question it will send.
+  const [askConfirm, setAskConfirm] = useState(null)
 
   function sendQuestionToTeacher(idx, question) {
     if (!takingQuiz || askedTeacher.has(idx)) return
@@ -2248,7 +2253,7 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
                           onChange={updateChat}
                           fetchConcept={openHelp}
                           isDone={isDone}
-                          onAskTeacher={() => sendQuestionToTeacher(qIdx, q)}
+                          onAskTeacher={() => setAskConfirm(qIdx)}
                           asked={askedTeacher.has(qIdx)}
                           renderMine={() => (
                             <div className="qt-help-form">
@@ -2429,7 +2434,7 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
                               onChange={setChat}
                               studentPick={answers[bi] ?? -1}
                               fetchConcept={() => fetchFor('concept')}
-                              onAskTeacher={() => sendQuestionToTeacher(currentQ, q)}
+                              onAskTeacher={() => setAskConfirm(currentQ)}
                               asked={askedTeacher.has(currentQ)}
                             />
                           )
@@ -2588,7 +2593,7 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
                               mineLabel="Explain it yourself"
                               fetchConcept={() => fetchFor('concept')}
                               isDone={mchat.step === 'done'}
-                              onAskTeacher={() => sendQuestionToTeacher(currentQ, q)}
+                              onAskTeacher={() => setAskConfirm(currentQ)}
                               asked={askedTeacher.has(currentQ)}
                               compact
                               renderMine={() => (
@@ -3114,7 +3119,7 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
                 <button
                   className={`qt-ask-teacher-btn qt-click-flash${askedTeacher.has(currentQ) ? ' is-sent' : ''}`}
                   disabled={askedTeacher.has(currentQ)}
-                  onClick={() => sendQuestionToTeacher(currentQ, q)}
+                  onClick={() => setAskConfirm(currentQ)}
                 >{askedTeacher.has(currentQ) ? 'Sent to your teacher ✓' : 'Ask Teacher'}</button>
               )}
               <TrainingDojoLauncher
@@ -3302,6 +3307,13 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
               if (showReportModal === 'question') reportQuestionError(takingQuiz.id, currentQ, user.id, type, details, extra)
               else reportExplanation(takingQuiz.id, currentQ, user.id, type, details, extra)
             }}
+          />
+        )}
+        {askConfirm !== null && (
+          <AskTeacherConfirm
+            questionLabel={`Question ${askConfirm + 1}`}
+            onClose={() => setAskConfirm(null)}
+            onConfirm={() => sendQuestionToTeacher(askConfirm, resolvedQuestions?.[askConfirm] || questions?.[askConfirm])}
           />
         )}
       </div>
