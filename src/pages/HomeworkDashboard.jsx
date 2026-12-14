@@ -49,6 +49,9 @@ import {
   saveWritingRewrite,
   getWritingRewrite,
   WRITING_RUBRIC,
+  WRITING_SCORE_LABELS,
+  WRITING_SCORE_FILL,
+  WRITING_SCORE_INK,
   reportQuestionError,
   reportExplanation,
   addToVocabBank,
@@ -2612,8 +2615,14 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
                 if (isWritingType(qType)) {
                   void rewriteTick  // re-read the rewrite once one is filed
                   const writingMark = submittedResult ? getWritingMark(submittedResult.id || '', currentQ) : null
-                  const SCORE_LABELS_W = ['', 'Beginning', 'Developing', 'Competent', 'Proficient', 'Advanced']
-                  const SCORE_COLORS_W = ['', '#ff1744', '#ff9100', '#ffab00', '#66bb6a', '#00e5ff']
+                  // Bright for bars, dark for text. Every card below is a
+                  // white or cream paper surface, and the bright set cannot
+                  // be read on it - 'Advanced' measured 1.5:1 against the
+                  // 4.5:1 text needs. See WRITING_SCORE_INK in store.js.
+                  const SCORE_LABELS_W = WRITING_SCORE_LABELS
+                  const SCORE_COLORS_W = WRITING_SCORE_FILL
+                  const SCORE_INK_W = WRITING_SCORE_INK
+                  const scoreStep = (n) => Math.max(1, Math.min(5, Math.ceil((Number(n) || 0) / 5)))
                   const rawAnswer = typeof picked === 'string' && picked.trim() ? picked : ''
                   const TOOL_ICONS = { highlight: '🖍️', strikethrough: '~~', comment: '💬', insertion: '➕', correction: '🔤' }
                   const OLD_ICONS = { spelling: '🔤', grammar: '📝', punctuation: '✏️', vocabulary: '📖', structure: '🏗️' }
@@ -2669,7 +2678,7 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
                   return <>
                     <div className="qt-review-scroll qt-wr-review-scroll">
                     {writingMark && (
-                      <div className="qt-wr-score-banner" style={{ '--banner-color': SCORE_COLORS_W[Math.ceil(writingMark.totalScore / 5)] }}>
+                      <div className="qt-wr-score-banner" style={{ '--banner-color': SCORE_COLORS_W[scoreStep(writingMark.totalScore)] }}>
                         <span className="qt-wr-score-banner-num">{writingMark.totalScore}</span>
                         <span className="qt-wr-score-banner-of">/25</span>
                       </div>
@@ -2685,7 +2694,7 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
                       <div className="qt-wr-feedback">
                         <div className="qt-wr-feedback-header">
                           <span className="qt-wr-feedback-title">Teacher Feedback</span>
-                          <span className="qt-wr-feedback-score" style={{ color: SCORE_COLORS_W[Math.ceil(writingMark.totalScore / 5)] }}>{writingMark.totalScore}/25</span>
+                          <span className="qt-wr-feedback-score" style={{ color: SCORE_INK_W[scoreStep(writingMark.totalScore)] }}>{writingMark.totalScore}/25</span>
                         </div>
                         <div className="qt-wr-rubric-grid">
                           {WRITING_RUBRIC.map(cat => {
@@ -2697,7 +2706,7 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
                                   <div className="qt-wr-rubric-bar" style={{ width: `${(mc.score / 5) * 100}%`, background: SCORE_COLORS_W[mc.score] }} />
                                 </div>
                                 <div className="qt-wr-rubric-label">{cat.name}</div>
-                                <div className="qt-wr-rubric-score" style={{ color: SCORE_COLORS_W[mc.score] }}>{mc.score}/5 <span className="qt-wr-rubric-level">{SCORE_LABELS_W[mc.score]}</span></div>
+                                <div className="qt-wr-rubric-score" style={{ color: SCORE_INK_W[mc.score] }}>{mc.score}/5 <span className="qt-wr-rubric-level">{SCORE_LABELS_W[mc.score]}</span></div>
                                 {mc.comment && <div className="qt-wr-rubric-comment">{mc.comment}</div>}
                               </div>
                             )
@@ -2720,7 +2729,7 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
                           <div className="qt-wr-rewrite-done">
                             <div className="qt-wr-rewrite-head">
                               <span className="qt-wr-rewrite-title">Your rewrite</span>
-                              <span className="qt-wr-rewrite-score" style={{ color: SCORE_COLORS_W[Math.ceil(done.totalScore / 5)] }}>
+                              <span className="qt-wr-rewrite-score" style={{ color: SCORE_INK_W[scoreStep(done.totalScore)] }}>
                                 {done.totalScore}/25
                                 <span className={`qt-wr-rewrite-delta ${moved > 0 ? 'is-up' : moved < 0 ? 'is-down' : ''}`}>
                                   {moved > 0 ? `+${moved}` : moved < 0 ? moved : 'same'}
@@ -3014,10 +3023,25 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
 
               Ask Teacher only on a question they got wrong, the dojo on any
               maths or thinking skills question in Review All: a student who
-              guessed one right still wants the method behind it. */}
+              guessed one right still wants the method behind it.
+
+              Never on writing or a short written answer. Ask Teacher sends the
+              question to a teacher as something the student did not follow,
+              and on these two there is nothing left to send: the writing has
+              already been read and marked by a teacher, and their feedback is
+              the screen the button would be pressed from; the short answer has
+              the teacher's own model answer printed just above it.
+
+              It was not a judgement call that put it there, either. Both types
+              fall through isQuestionCorrect to false - there is no single
+              right answer for it to compare against - so "a question they got
+              wrong" was true of every piece of writing ever submitted,
+              including one marked 25 out of 25. */}
           {isReview && submittedResult && (
             <div className="qt-action-band">
-              {!isQuestionCorrect(q, submittedResult.answers[currentQ]) && (
+              {!isWritingType(q.type || 'multiple-choice')
+                && (q.type || 'multiple-choice') !== 'free-response'
+                && !isQuestionCorrect(q, submittedResult.answers[currentQ]) && (
                 <button
                   className={`qt-ask-teacher-btn qt-click-flash${askedTeacher.has(currentQ) ? ' is-sent' : ''}`}
                   disabled={askedTeacher.has(currentQ)}

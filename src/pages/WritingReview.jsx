@@ -1,12 +1,16 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
-import { getQuizSetsWithWriting, getWritingSubmissions, saveWritingMark, getWritingExemplars, adjustWritingMark, WRITING_RUBRIC, onDataChange } from '../data/store.js'
+import { getQuizSetsWithWriting, getWritingSubmissions, saveWritingMark, getWritingExemplars, adjustWritingMark, WRITING_RUBRIC, WRITING_SCORE_LABELS, WRITING_SCORE_FILL, onDataChange } from '../data/store.js'
 import { generateWritingSuggestions, preAnalyseWriting, generateAiAnnotation, generateAiMark } from '../utils/aiChat.js'
 import WritingSessionTrail from '../components/WritingSessionTrail.jsx'
 import PublishToLibrary from '../components/PublishToLibrary.jsx'
 import { useExamGuard } from '../utils/examGuard.js'
 
-const SCORE_LABELS = ['', 'Beginning', 'Developing', 'Competent', 'Proficient', 'Advanced']
-const SCORE_COLORS = ['', '#ff1744', '#ff9100', '#ffab00', '#66bb6a', '#00e5ff']
+// One palette, in store.js. There were three copies of this list and a
+// palette kept in three places is how one of them stays wrong. Here the
+// colours are only ever used as a fill behind dark text, so the bright set
+// is the right one; the review screens need WRITING_SCORE_INK instead.
+const SCORE_LABELS = WRITING_SCORE_LABELS
+const SCORE_COLORS = WRITING_SCORE_FILL
 
 const TOOLS = [
   { key: 'highlight', label: 'Highlight', icon: '🖍️' },

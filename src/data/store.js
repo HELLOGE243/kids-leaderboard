@@ -6613,6 +6613,37 @@ export const WRITING_RUBRIC = [
   { key: 'mechanics', name: 'Spelling, Punctuation, and Grammar', criteria: ['Spells common and grade-level words correctly', 'Uses capital letters and full stops accurately', 'Applies commas, quotation marks, and apostrophes correctly'] },
 ]
 
+/** What each of the five rubric scores is called. */
+export const WRITING_SCORE_LABELS = [
+  '', 'Beginning', 'Developing', 'Competent', 'Proficient', 'Advanced',
+]
+
+/**
+ * The score colours, in two sets, and why there have to be two.
+ *
+ * FILL is the app's palette: bright, made for a dark screen, and right for a
+ * bar or a badge where the colour is a block with something dark on top of it.
+ *
+ * INK is the same five steps dark enough to be read as text. The writing
+ * review is a paper surface - cream and white cards - and the bright set was
+ * being used for the score text on it, where it could not be read at all.
+ * Measured on white: Developing 2.3:1, Proficient 2.4:1, and Advanced, the
+ * score a child most wants to see, 1.5:1. Against the 4.5:1 that ordinary
+ * text needs, "Advanced" was very nearly invisible, and the better the mark
+ * the less of it could be read. The INK set runs 5.1:1 to 6.5:1 on white and
+ * no worse than 4.8:1 on the cream.
+ *
+ * Both live here rather than in each screen because there were three copies of
+ * the bright one - this file's consumers had drifted into keeping their own -
+ * and a palette kept in three places is how one of them stays wrong.
+ */
+export const WRITING_SCORE_FILL = [
+  '', '#ff1744', '#ff9100', '#ffab00', '#66bb6a', '#00e5ff',
+]
+export const WRITING_SCORE_INK = [
+  '', '#c62828', '#b03d00', '#8a6100', '#2e7d32', '#00696f',
+]
+
 /**
  * The writing waiting on one paper.
  *

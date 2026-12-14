@@ -3282,6 +3282,32 @@ select.landing-input option { background: #1a1a2e; color: #fff; }
 .qt-sub-review-correct { color: #4caf50; font-weight: 600; }
 
 /* Free-writing review */
+/*
+ * The writing review is a paper surface, and it has to say so.
+ *
+ * This panel is cream and the cards on it are white, but much of what sits
+ * inside was styled with var(--text) and var(--text-dim) - the app's theme
+ * variables, which in the default dark theme are near-white. Light grey type
+ * on cream paper is what made the rewrite unreadable: measured, the rewritten
+ * piece came out at 1.36:1 and the feedback around it at 1.12:1, where
+ * ordinary text needs 4.5:1. In the light theme the same markup happened to
+ * work, which is why it could sit here looking fine to anyone who had
+ * switched themes.
+ *
+ * So the paper declares its own ink and everything below uses that. A card
+ * whose background does not follow the theme must not take its text colour
+ * from the theme either.
+ */
+.qt-wr-review-scroll,
+.qt-freewrite-review,
+.qt-wr-feedback,
+.qt-wr-rewrite-done,
+.qt-wr-rewrite-offer {
+  --wr-ink: #241f2e;        /* body text on paper      - 16.0:1 on white */
+  --wr-ink-soft: #4a4356;   /* secondary text          -  9.4:1 */
+  --wr-ink-faint: #635b70;  /* labels and asides       -  6.4:1 */
+  --wr-rule: #e3dcd0;       /* hairlines between parts */
+}
 .qt-wr-review-scroll { background: #faf6ef; }
 .qt-wr-score-banner {
   display: flex;
@@ -3308,14 +3334,35 @@ select.landing-input option { background: #1a1a2e; color: #fff; }
   color: #999;
 }
 .qt-freewrite-review { padding: 24px 28px; border: 1px solid #e0d8cc; border-radius: 10px; background: #fff; margin-bottom: 16px; }
-.qt-freewrite-review-label { font-size: 0.75rem; font-weight: 700; color: #8b7e6a; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
-.qt-freewrite-review-text { font-family: var(--font-response); font-size: 1.08rem; color: #2d2a3a; line-height: 2.6; letter-spacing: 0.01em; }
+.qt-freewrite-review-label { font-size: 0.75rem; font-weight: 700; color: var(--wr-ink-faint); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+/* Line height was 2.6 to leave room for inline annotation chips. That is
+   more air than prose can be read through, and the chips no longer need it
+   now that they sit on the baseline rather than stacking. */
+.qt-freewrite-review-text { font-family: var(--font-response); font-size: 1.08rem; color: var(--wr-ink); line-height: 2.05; letter-spacing: 0.01em; }
 .qt-wr-annotated-text { font-family: var(--font-response); white-space: pre-wrap; word-break: break-word; }
 .qt-wr-annotated-wrap { display: flex; gap: 16px; }
-.qt-wr-margin-comments { display: flex; flex-direction: column; gap: 8px; min-width: 140px; max-width: 180px; padding-top: 4px; }
-.qt-wr-margin-comment { display: flex; gap: 6px; font-size: 0.75rem; color: #42a5f5; background: rgba(66,165,245,0.06); border-radius: 6px; padding: 6px 8px; border-left: 2px solid #42a5f5; }
-.qt-wr-margin-num { font-weight: 800; flex-shrink: 0; }
-.qt-wr-margin-text { color: #555; line-height: 1.4; }
+.qt-wr-margin-comments { display: flex; flex-direction: column; gap: 8px; min-width: 170px; max-width: 220px; padding-top: 4px; }
+/* The teacher's comments, which were the thing hardest to read: #42a5f5 on
+   white is 2.7:1. Same family as the piece they are about, near enough the
+   same size, and a blue dark enough to be type. */
+.qt-wr-margin-comment {
+  display: flex; gap: 7px;
+  font-family: var(--font-response);
+  font-size: 0.95rem;
+  color: #1c4f7c;
+  background: rgba(66,165,245,0.10);
+  border-radius: 6px;
+  padding: 7px 9px;
+  border-left: 3px solid #1565c0;
+}
+.qt-wr-margin-num {
+  font-weight: 800; flex-shrink: 0; color: #fff; background: #1565c0;
+  width: 17px; height: 17px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.68rem; line-height: 1; margin-top: 2px;
+  font-family: var(--font-body);
+}
+.qt-wr-margin-text { color: #1c4f7c; line-height: 1.5; }
 .qt-wr-highlight {
   background: color-mix(in srgb, var(--hl-color) 15%, transparent);
   border-bottom: 2px solid var(--hl-color);
@@ -3327,7 +3374,7 @@ select.landing-input option { background: #1a1a2e; color: #fff; }
   text-align: center;
   padding: 16px;
   font-size: 0.8rem;
-  color: #888;
+  color: #5c5c5c;
   font-style: italic;
   background: #f0f0f0;
   border-radius: 8px;
@@ -3349,7 +3396,7 @@ select.landing-input option { background: #1a1a2e; color: #fff; }
 .qt-wr-feedback-title {
   font-weight: 700;
   font-size: 0.95rem;
-  color: #5c3d99;
+  color: #4a2d80;
 }
 .qt-wr-feedback-score {
   font-weight: 800;
@@ -3381,25 +3428,27 @@ select.landing-input option { background: #1a1a2e; color: #fff; }
 }
 .qt-wr-rubric-label {
   font-weight: 600;
-  font-size: 0.78rem;
-  color: #444;
+  font-size: 0.85rem;
+  color: var(--wr-ink, #241f2e);
 }
 .qt-wr-rubric-score {
-  font-size: 0.75rem;
+  font-size: 0.85rem;
   font-weight: 700;
   margin-top: 2px;
 }
 .qt-wr-rubric-level {
   font-weight: 400;
-  color: #888;
-  font-size: 0.7rem;
+  color: var(--wr-ink-faint, #635b70);
+  font-size: 0.8rem;
 }
+/* A teacher's note on one category. Not italic any more: a whole paragraph
+   set in italics is slower to read, and it was already the smallest text on
+   the card. */
 .qt-wr-rubric-comment {
-  font-size: 0.75rem;
-  color: #666;
-  margin-top: 4px;
-  font-style: italic;
-  line-height: 1.4;
+  font-size: 0.88rem;
+  color: var(--wr-ink-soft, #4a4356);
+  margin-top: 5px;
+  line-height: 1.5;
 }
 .qt-wr-annots {
   background: #fff;
@@ -3424,8 +3473,8 @@ select.landing-input option { background: #1a1a2e; color: #fff; }
 }
 .qt-wr-annot-row:last-child { border-bottom: none; }
 .qt-wr-annot-icon { font-size: 0.85rem; }
-.qt-wr-annot-text { color: #d32f2f; font-style: italic; }
-.qt-wr-annot-fix { color: #2e7d32; font-weight: 600; }
+.qt-wr-annot-text { color: #c62828; font-style: italic; }
+.qt-wr-annot-fix { color: #1b5e20; font-weight: 600; }
 .qt-wr-overall {
   background: #fff;
   border: 1px solid #e8e0f0;
@@ -3435,25 +3484,27 @@ select.landing-input option { background: #1a1a2e; color: #fff; }
 .qt-wr-overall-label {
   font-weight: 700;
   font-size: 0.78rem;
-  color: #5c3d99;
+  color: #4a2d80;
   margin-bottom: 4px;
 }
 .qt-wr-overall-text {
-  font-size: 0.8rem;
-  color: #444;
-  line-height: 1.5;
+  font-size: 0.92rem;
+  color: var(--wr-ink, #241f2e);
+  line-height: 1.6;
 }
 
 /* Student-side annotation marks (new offset-based) */
 .qt-wr-strike {
   text-decoration: line-through;
-  text-decoration-color: #d32f2f;
+  text-decoration-color: #c62828;
   text-decoration-thickness: 2px;
-  color: #999;
+  /* Struck text should read as set aside, not as removed from the page.
+     #999 was 2.9:1, which is nearer removed. */
+  color: #6b6b6b;
 }
 .qt-wr-comment-mark {
-  background: rgba(66,165,245,0.12);
-  border-bottom: 2px dashed #42a5f5;
+  background: rgba(66,165,245,0.14);
+  border-bottom: 2px dashed #1565c0;
   padding: 0 2px;
   border-radius: 2px;
   position: relative;
@@ -3461,60 +3512,72 @@ select.landing-input option { background: #1a1a2e; color: #fff; }
 .qt-wr-comment-mark::after {
   content: attr(data-comment-idx);
   position: absolute;
-  top: -10px;
-  right: -6px;
-  background: #42a5f5;
+  top: -11px;
+  right: -7px;
+  background: #1565c0;
   color: #fff;
-  font-size: 0.55rem;
+  font-size: 0.6rem;
   font-weight: 700;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   line-height: 1;
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-body);
 }
 .qt-wr-insertion-wrap { position: relative; }
 .qt-wr-insertion-text {
-  display: inline-block;
-  background: rgba(102,187,106,0.15);
-  border: 1px solid #66bb6a;
-  border-radius: 4px;
-  padding: 0 5px;
-  font-size: 0.78rem;
-  color: #2e7d32;
+  /* Inline, in the piece's own font at the piece's own size. It was 0.78rem
+     inside 1.08rem text, so the words a teacher added read as a footnote
+     rather than as part of the sentence. */
+  display: inline;
+  background: rgba(102,187,106,0.18);
+  box-shadow: 0 0 0 1px #2e7d32;
+  border-radius: 3px;
+  padding: 1px 4px;
+  font-family: inherit;
+  font-size: inherit;
+  color: #1b5e20;
+  font-weight: 600;
   margin: 0 2px;
-  vertical-align: baseline;
 }
-.qt-wr-correction-mark {
-  display: inline-flex;
-  flex-direction: column;
-  vertical-align: baseline;
-}
+/* The fixed piece.
+   This was an inline-flex column, so every correction stacked its suggestion
+   underneath the original *inside the line of prose* - which tore a hole in
+   the paragraph at each one and was the main reason the marked piece could
+   not be read as writing. Corrections now run along the line, original then
+   replacement, the way track changes does. */
+.qt-wr-correction-mark { display: inline; }
 .qt-wr-correction-original {
-  background: rgba(255,152,0,0.1);
-  border-bottom: 2px wavy #ff9100;
+  background: rgba(255,152,0,0.14);
+  text-decoration: underline wavy #b03d00;
+  text-underline-offset: 3px;
   padding: 1px 2px;
   border-radius: 2px;
+  color: var(--wr-ink, #241f2e);
 }
 .qt-wr-correction-suggestion {
-  display: block;
-  color: #1a3a2e;
-  background: rgba(76, 175, 80, 0.12);
-  border: 1px solid rgba(76, 175, 80, 0.3);
-  border-radius: 4px;
-  padding: 4px 8px;
-  margin-top: 4px;
-  font-size: 0.85em;
-  line-height: 1.4;
+  display: inline;
+  color: #14432a;
+  background: rgba(76, 175, 80, 0.16);
+  box-shadow: 0 0 0 1px rgba(46, 125, 50, 0.45);
+  border-radius: 3px;
+  padding: 1px 5px;
+  margin-left: 4px;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
 }
-.qt-wr-correction-suggestion-label {
+.qt-wr-correction-suggestion::before {
+  content: '\2192\00a0';   /* an arrow, so it reads "this -> that" */
   font-weight: 700;
-  color: #2e7d32;
-  margin-right: 2px;
+  opacity: 0.75;
 }
+/* The word "Suggestion:" in the middle of a sentence was more words to read
+   than the suggestion itself. The arrow above says it. */
+.qt-wr-correction-suggestion-label { display: none; }
 
 .qt-review-score {
   font-weight: 700;
@@ -14680,10 +14743,10 @@ button.hw-res-qth.active {
   margin-top: 16px;
   padding: 14px 16px;
   border-radius: 10px;
-  border: 1px solid rgba(102,187,106,0.4);
-  background: rgba(102,187,106,0.08);
+  border: 1px solid rgba(46,125,50,0.35);
+  background: #eef7ef;
 }
-.qt-wr-rewrite-offer-text { flex: 1; min-width: 200px; font-size: var(--size-content); line-height: 1.5; color: var(--text); }
+.qt-wr-rewrite-offer-text { flex: 1; min-width: 200px; font-size: var(--size-content); line-height: 1.5; color: var(--wr-ink, #241f2e); }
 .qt-wr-rewrite-btn {
   padding: 10px 20px;
   border-radius: 8px;
@@ -14700,31 +14763,40 @@ button.hw-res-qth.active {
   margin-top: 16px;
   padding: 16px 18px;
   border-radius: 10px;
-  border: 1px solid rgba(102,187,106,0.4);
-  background: rgba(102,187,106,0.07);
+  border: 1px solid rgba(46,125,50,0.35);
+  /* An opaque paper tint rather than a translucent wash: the wash let the
+     panel behind decide the contrast, which is how this ended up readable in
+     one theme and invisible in the other. */
+  background: #eef7ef;
 }
 .qt-wr-rewrite-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
-.qt-wr-rewrite-title { font-weight: 700; font-size: 0.95rem; color: var(--text); }
+.qt-wr-rewrite-title { font-weight: 700; font-size: 0.95rem; color: var(--wr-ink, #241f2e); }
 .qt-wr-rewrite-score { font-weight: 800; font-size: 1.1rem; display: inline-flex; align-items: baseline; gap: 8px; }
-.qt-wr-rewrite-delta { font-size: 0.75rem; font-weight: 700; color: var(--text-dim); }
-.qt-wr-rewrite-delta.is-up { color: #66bb6a; }
-.qt-wr-rewrite-delta.is-down { color: #ff9100; }
-.qt-wr-rewrite-note { font-size: var(--size-content); line-height: 1.6; color: var(--text); margin: 0 0 10px; }
+.qt-wr-rewrite-delta { font-size: 0.8rem; font-weight: 700; color: var(--wr-ink-faint, #635b70); }
+.qt-wr-rewrite-delta.is-up { color: #2e7d32; }
+.qt-wr-rewrite-delta.is-down { color: #b03d00; }
+.qt-wr-rewrite-note { font-size: var(--size-content); line-height: 1.6; color: var(--wr-ink, #241f2e); margin: 0 0 10px; }
 .qt-wr-rewrite-list { margin-bottom: 8px; }
-.qt-wr-rewrite-list-label { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); }
+.qt-wr-rewrite-list-label { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--wr-ink-faint, #635b70); }
 .qt-wr-rewrite-list ul { margin: 4px 0 0; padding-left: 20px; }
-.qt-wr-rewrite-list li { font-size: var(--size-content); line-height: 1.5; color: var(--text); margin-bottom: 3px; }
+.qt-wr-rewrite-list li { font-size: var(--size-content); line-height: 1.5; color: var(--wr-ink, #241f2e); margin-bottom: 3px; }
+/* The rewritten piece. It had a dark wash behind near-white type on a cream
+   panel, which measured 1.36:1 - the least readable thing on the screen, and
+   the one thing on it the child actually wrote. White paper, dark ink, and
+   the same face as the original piece above it so the two can be compared. */
 .qt-wr-rewrite-text {
   margin-top: 10px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border-radius: 8px;
-  background: rgba(0,0,0,0.18);
-  font-size: var(--size-content);
-  line-height: 1.8;
+  background: #fff;
+  border: 1px solid var(--wr-rule, #e3dcd0);
+  font-family: var(--font-response);
+  font-size: 1.08rem;
+  line-height: 1.85;
   white-space: pre-wrap;
-  color: var(--text);
+  color: var(--wr-ink, #241f2e);
 }
-.qt-wr-rewrite-foot { font-size: 0.68rem; color: var(--text-dim); font-style: italic; margin: 10px 0; }
+.qt-wr-rewrite-foot { font-size: 0.76rem; color: var(--wr-ink-faint, #635b70); font-style: italic; margin: 10px 0; }
 
 .qt-rewrite-overlay {
   position: fixed;
@@ -15185,7 +15257,9 @@ button.hw-res-qth.active {
   font-size: 0.68rem;
   padding: 2px 8px;
   border-radius: 10px;
-  color: #fff;
+  /* Dark on the bright fill. White on the amber and cyan steps was under
+     2:1 - the same palette fault as the student side, one surface along. */
+  color: #15120b;
 }
 .wr-rubric-criteria { margin-bottom: 10px; }
 .wr-rubric-criterion {
@@ -15231,14 +15305,14 @@ button.hw-res-qth.active {
 .wr-rubric-score-active {
   background: var(--score-color);
   border-color: var(--score-color);
-  color: #fff;
+  color: #15120b;
   box-shadow: 0 2px 8px color-mix(in srgb, var(--score-color) 40%, transparent);
   font-weight: 800;
 }
 .wr-marking-mode .wr-rubric-score-active {
   background: var(--score-color);
   border-color: var(--score-color);
-  color: #fff;
+  color: #15120b;
   box-shadow: 0 2px 8px color-mix(in srgb, var(--score-color) 35%, transparent);
 }
 .wr-rubric-comment {

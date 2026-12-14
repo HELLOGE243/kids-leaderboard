@@ -1,4 +1,6 @@
-import { WRITING_RUBRIC } from '../data/store.js'
+import {
+  WRITING_RUBRIC, WRITING_SCORE_LABELS, WRITING_SCORE_FILL, WRITING_SCORE_INK,
+} from '../data/store.js'
 
 /**
  * A marked piece of writing, as the student is shown it.
@@ -13,8 +15,12 @@ import { WRITING_RUBRIC } from '../data/store.js'
  * @param {string} props.html what they wrote, as it was filed
  * @param {object|null} props.mark the teacher's mark, if it has been marked
  */
-const SCORE_LABELS = ['', 'Beginning', 'Developing', 'Competent', 'Proficient', 'Advanced']
-const SCORE_COLORS = ['', '#ff1744', '#ff9100', '#ffab00', '#66bb6a', '#00e5ff']
+// Bright for the bars, dark for anything read as text. Everything here sits on
+// a white or cream card, so the bright set is unreadable as type - see
+// WRITING_SCORE_INK in store.js for the measurements.
+const SCORE_LABELS = WRITING_SCORE_LABELS
+const SCORE_COLORS = WRITING_SCORE_FILL
+const SCORE_INK = WRITING_SCORE_INK
 
 /** The piece as plain text, because annotation offsets are counted against it. */
 function stripHtml(html) {
@@ -89,7 +95,9 @@ function Annotated({ html, annotations }) {
 }
 
 function MarkedWriting({ html, mark }) {
-  const band = mark ? SCORE_COLORS[Math.ceil(mark.totalScore / 5)] : null
+  const step = mark ? Math.max(1, Math.min(5, Math.ceil(mark.totalScore / 5))) : 0
+  const band = step ? SCORE_COLORS[step] : null
+  const bandInk = step ? SCORE_INK[step] : null
   return (
     <>
       {mark && (
@@ -110,7 +118,7 @@ function MarkedWriting({ html, mark }) {
         <div className="qt-wr-feedback">
           <div className="qt-wr-feedback-header">
             <span className="qt-wr-feedback-title">Teacher feedback</span>
-            <span className="qt-wr-feedback-score" style={{ color: band }}>{mark.totalScore}/25</span>
+            <span className="qt-wr-feedback-score" style={{ color: bandInk }}>{mark.totalScore}/25</span>
           </div>
           <div className="qt-wr-rubric-grid">
             {WRITING_RUBRIC.map((cat) => {
@@ -122,7 +130,7 @@ function MarkedWriting({ html, mark }) {
                     <div className="qt-wr-rubric-bar" style={{ width: `${(mc.score / 5) * 100}%`, background: SCORE_COLORS[mc.score] }} />
                   </div>
                   <div className="qt-wr-rubric-label">{cat.name}</div>
-                  <div className="qt-wr-rubric-score" style={{ color: SCORE_COLORS[mc.score] }}>
+                  <div className="qt-wr-rubric-score" style={{ color: SCORE_INK[mc.score] }}>
                     {mc.score}/5 <span className="qt-wr-rubric-level">{SCORE_LABELS[mc.score]}</span>
                   </div>
                   {mc.comment && <div className="qt-wr-rubric-comment">{mc.comment}</div>}
