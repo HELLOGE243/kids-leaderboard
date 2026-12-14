@@ -9628,52 +9628,6 @@ button.hw-res-qth.active {
   flex-direction: column;
 }
 
-.dojo-page.dojo-chaos {
-  background: #1a0000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.dojo-chaos-overlay {
-  position: absolute;
-  top: 0; right: 0; bottom: 0; left: 0;
-  background:
-    radial-gradient(circle at 50% 50%, transparent 30%, rgba(255,0,0,0.08) 100%);
-  animation: dojo-chaos-pulse 1.5s ease-in-out infinite;
-  pointer-events: none;
-}
-@keyframes dojo-chaos-pulse {
-  0%, 100% { opacity: 0.5; }
-  50% { opacity: 1; }
-}
-
-.dojo-chaos-title {
-  font-size: 1.4rem !important;
-  color: #ff4444 !important;
-  text-shadow: 0 0 20px rgba(255,0,0,0.8), 0 0 40px rgba(255,0,0,0.4);
-  animation: dojo-chaos-shake 0.3s ease-in-out infinite;
-}
-@keyframes dojo-chaos-shake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-3px) rotate(-1deg); }
-  75% { transform: translateX(3px) rotate(1deg); }
-}
-
-.dojo-center-msg {
-  text-align: center;
-  z-index: 2;
-}
-
-.dojo-loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid rgba(255,68,68,0.2);
-  border-top-color: #ff4444;
-  border-radius: 50%;
-  margin: 20px auto;
-  animation: spin 0.8s linear infinite;
-}
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .dojo-header-bar {
@@ -10191,12 +10145,6 @@ button.hw-res-qth.active {
   background: rgba(255, 171, 0, 0.25);
   border-color: rgba(255, 171, 0, 0.5);
 }
-.dojo-feedback-sub {
-  font-family: var(--font-pixel);
-  font-size: 0.5rem;
-  color: #e53935;
-  opacity: 0.7;
-}
 .dojo-next-btn {
   font-family: var(--font-pixel);
   font-size: 0.6rem;
@@ -10258,42 +10206,6 @@ button.hw-res-qth.active {
   font-weight: 700;
   color: var(--accent);
   min-width: 18px;
-}
-
-.dojo-chaos-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-.dojo-clone-diff {
-  font-family: var(--font-pixel);
-  font-size: 0.5rem;
-  padding: 4px 12px;
-  border-radius: 4px;
-  letter-spacing: 1px;
-}
-.dojo-clone-diff[data-diff="easy"] { background: rgba(0,230,118,0.15); color: #00e676; border: 1px solid rgba(0,230,118,0.3); }
-.dojo-clone-diff[data-diff="medium"] { background: rgba(255,171,0,0.15); color: #ffab00; border: 1px solid rgba(255,171,0,0.3); }
-.dojo-clone-diff[data-diff="hard"] { background: rgba(255,68,68,0.15); color: #ff4444; border: 1px solid rgba(255,68,68,0.3); }
-
-.dojo-report-btn {
-  font-family: var(--font-pixel);
-  font-size: 0.45rem;
-  padding: 6px 14px;
-  border-radius: 4px;
-  border: 1px solid rgba(255,68,68,0.3);
-  background: rgba(255,68,68,0.1);
-  color: #ff6b6b;
-  cursor: pointer;
-  transition: background 0.2s, border-color 0.2s;
-}
-.dojo-report-btn:hover { background: rgba(255,68,68,0.25); border-color: rgba(255,68,68,0.5); }
-.dojo-report-done {
-  font-family: var(--font-pixel);
-  font-size: 0.45rem;
-  padding: 6px 14px;
-  color: rgba(255,68,68,0.5);
 }
 
 .dojo-kill-flash {
@@ -10719,37 +10631,6 @@ button.hw-res-qth.active {
 }
 
 /* --- Loading Spinner --- */
-.dojo-loading-spinner {
-  width: 36px;
-  height: 36px;
-  border: 3px solid rgba(255, 68, 68, 0.2);
-  border-top-color: #ff4444;
-  border-radius: 50%;
-  animation: pdf-spin 0.8s linear infinite;
-  margin: 16px auto;
-}
-.dojo-center-msg {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 60vh;
-  text-align: center;
-}
-.dojo-chaos-title {
-  font-size: 1.2rem !important;
-  color: #ff4444 !important;
-  text-shadow: 0 0 20px rgba(255, 68, 68, 0.5);
-}
-.dojo-chaos-overlay {
-  position: fixed;
-  inset: 0;
-  background: radial-gradient(ellipse at center, rgba(255,0,0,0.06) 0%, rgba(0,0,0,0.4) 100%);
-  z-index: 0;
-  pointer-events: none;
-}
-.dojo-chaos .dojo-arena { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80vh; }
-
 @media (max-width: 768px) {
   .dojo-inner { width: 100%; }
   .dojo-header-bar { flex-wrap: wrap; }
@@ -20727,15 +20608,28 @@ form[aria-busy="true"] input, form[aria-busy="true"] select { opacity: 0.6; curs
    deliberately the quietest of the four: it is a gap in the labelling
    rather than a subject, and it should not look like one. */
 
+/*
+ * Four columns of one fixed width, not a flex row that shares out what is
+ * left over.
+ *
+ * As a wrapping flex row of `flex: 1 1 150px` the boxes were sized by what
+ * else happened to be on the row, so selecting a strip - which used to add an
+ * "Everything" button beside them - resized all four. Picking a filter is not
+ * a reason for the other filters to move, and the same fault would come back
+ * the next time anything was put on this row.
+ *
+ * A grid also keeps them steady against their own contents: a count going
+ * from 9 to 10 no longer widens its box and narrows the other three.
+ */
 .dojo-strips {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
   gap: 10px;
   margin: 0 0 18px;
   align-items: stretch;
 }
 .dojo-strip {
-  flex: 1 1 150px;
+  width: 100%;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -20781,20 +20675,6 @@ form[aria-busy="true"] input, form[aria-busy="true"] select { opacity: 0.6; curs
 .dojo-strip-math         { --strip: #3d7ddc; --strip-on: rgba(61, 125, 220, 0.34); }
 .dojo-strip-thinking     { --strip: #cdd3dc; --strip-on: rgba(205, 211, 220, 0.26); }
 .dojo-strip-uncategorised{ --strip: #938a79; --strip-on: rgba(147, 138, 121, 0.26); }
-
-.dojo-strip-all {
-  flex: 0 0 auto;
-  padding: 11px 16px;
-  border-radius: 10px;
-  border: 1px dashed rgba(255, 255, 255, 0.3);
-  background: transparent;
-  color: rgba(244, 241, 234, 0.85);
-  font-family: inherit;
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-.dojo-strip-all:hover { border-color: rgba(255,255,255,0.55); color: #fff; }
 
 /* --- the three suits -------------------------------------------------
    Each is its own card rather than one card in three colours: the ground,
@@ -20893,8 +20773,8 @@ form[aria-busy="true"] input, form[aria-busy="true"] select { opacity: 0.6; curs
 }
 
 @media (max-width: 560px) {
-  .dojo-strips { gap: 8px; }
-  .dojo-strip { flex: 1 1 calc(50% - 4px); padding: 9px 11px; font-size: 0.76rem; }
+  .dojo-strips { gap: 8px; grid-template-columns: repeat(2, 1fr); }
+  .dojo-strip { padding: 9px 11px; font-size: 0.76rem; }
 }
 
 /* ===== Training Dojo =====

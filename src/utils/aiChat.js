@@ -157,60 +157,6 @@ export function serializeExplanation(obj) {
   return JSON.stringify({ general: obj.general || '', options: obj.options || {} })
 }
 
-export async function generateShadowClones({ questionText, options, correctIndex, correctAnswer }) {
-  const optionsList = options.filter(Boolean).map((o, i) => `${String.fromCharCode(65 + i)}) ${o}`).join('\n')
-
-  const prompt = `You are creating 2 "Shadow Clone" practice questions for a primary/high school student (ages 8-13) who got a question wrong. The clones test the SAME underlying concept but at different difficulty levels.
-
-Original question: "${questionText}"
-Options:
-${optionsList}
-Correct answer: ${correctAnswer}
-
-Create exactly 2 multiple-choice questions testing the same concept:
-1. EASY — uses the basic idea in a simpler, more obvious way. The correct answer should be clearly right.
-2. HARD — a challenging twist on the concept with a fresh scenario. Must be harder than the original.
-
-QUALITY RULES (especially for the HARD question):
-- The correct answer MUST be unambiguously, factually correct. Double-check it.
-- Every distractor must be clearly wrong — no trick answers, no debatable options.
-- The question text must be clear and self-contained. A student should not need extra context.
-- If the concept is maths, ensure all numbers and working are correct.
-- Do NOT create questions where multiple options could be argued as correct.
-
-Return a JSON array of exactly 2 objects. Each object has:
-- "text": the question text (HTML allowed: <b>, <i>, <u>)
-- "options": array of exactly 4 answer strings
-- "correctIndex": 0-3 (index of correct answer)
-- "difficulty": "easy" or "hard"
-
-RULES:
-- Return ONLY the JSON array. No other text.
-- Use simple, age-appropriate language.
-- Each question MUST have exactly 4 options.
-- The questions should feel fresh, not just reworded copies.`
-
-  try {
-    const res = await authedFetch('/api/claude/v1/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'claude-sonnet-5',
-        max_tokens: 1500,
-        messages: [{ role: 'user', content: prompt }],
-      }),
-    })
-    if (!res.ok) return null
-    const data = await res.json()
-    const text = data.content?.[0]?.text || ''
-    const match = text.match(/\[[\s\S]*\]/)
-    if (match) return parseJsonLoose(match[0])
-    return null
-  } catch {
-    return null
-  }
-}
-
 export async function generateVocabExercise(words) {
   const wordList = words.map(w => `${w.word}: ${w.definition}`).join('\n')
   const prompt = `Generate 6 vocabulary exercises for a Year 5-6 student using these words from their vocabulary bank:

@@ -20,8 +20,6 @@ import {
   returnDojoCardToTraining,
   redeemDojoKills,
   reportQuestionError,
-  saveDojoClones,
-  reportDojoClone,
   findQuizSetLocation,
   unarchiveDojoCard,
   addCustomDojoCard,
@@ -29,7 +27,6 @@ import {
   getMyAskedQuestions,
   hallStripOf,
 } from '../data/store.js'
-import { generateShadowClones } from '../utils/aiChat.js'
 import { authedFetch } from '../data/auth.js'
 import ReportIssueModal from '../components/ReportIssueModal.jsx'
 import AnsweredQuestions from '../components/AnsweredQuestions.jsx'
@@ -357,16 +354,6 @@ function RevisionDojo({ user, onBack, onNavigateToQuiz, initialTab }) {
   const [answered, setAnswered] = useState(false)
   const [result, setResult] = useState(null)
   const [kills, setKills] = useState(0)
-  const [chaosMode, setChaosMode] = useState(false)
-  const [clones, setClones] = useState(null)
-  const [cloneIdx, setCloneIdx] = useState(0)
-  const [cloneAnswers, setCloneAnswers] = useState([])
-  const [cloneSelected, setCloneSelected] = useState(-1)
-  const [cloneAnswered, setCloneAnswered] = useState(false)
-  const [cloneResult, setCloneResult] = useState(null)
-  const [cloneFlipped, setCloneFlipped] = useState(false)
-  const [cloneReported, setCloneReported] = useState(false)
-  const [generatingClones, setGeneratingClones] = useState(false)
   const [showKillAnim, setShowKillAnim] = useState(false)
   // A nonce rather than a boolean: two cards mastered in a row must replay
   // the band, not leave it already-true and silent.
@@ -482,40 +469,7 @@ function RevisionDojo({ user, onBack, onNavigateToQuiz, initialTab }) {
       if (updated?.tokensAwarded) {
         setTokenBand({ nonce: Date.now(), amount: updated.tokensAwarded })
       }
-    } else {
-      const qType = currentCard.question.type || 'mcq'
-      const cloneTypes = ['mcq', 'multiple-choice', 'dropdown-cloze', 'drag-drop', 'drag-sentence', 'drag-summary']
-      if (cloneTypes.includes(qType)) setTimeout(() => startChaosMode(), 1200)
     }
-  }
-
-  async function startChaosMode() {
-    setChaosMode(true); setGeneratingClones(true); setCloneIdx(0); setCloneAnswers([]); setCloneSelected(-1); setCloneAnswered(false); setCloneResult(null)
-    const q = currentCard.question
-    // The blanks are dropped before sending, so the index of the right answer
-    // has to be worked out against the list that is actually sent. Sending the
-    // original index with a filtered list describes a different answer, and
-    // the clones come back keyed to it.
-    const liveOptions = q.options.filter(Boolean)
-    const correctText = q.options[q.correctIndex]
-    const liveCorrect = Math.max(0, liveOptions.indexOf(correctText))
-    const generated = await generateShadowClones({ questionText: q.text?.replace(/<[^>]*>/g, '') || '', options: liveOptions, correctIndex: liveCorrect, correctAnswer: correctText })
-    if (generated && generated.length === 2) { setClones(generated); saveDojoClones(currentCard.id, user.id, generated) }
-    else { setClones([{ text: q.text, options: q.options, correctIndex: q.correctIndex, difficulty: 'easy' }, { text: q.text, options: q.options, correctIndex: q.correctIndex, difficulty: 'hard' }]) }
-    setGeneratingClones(false)
-  }
-
-  function handleCloneSubmit() {
-    if (cloneAnswered || cloneSelected === -1) return
-    setCloneAnswered(true)
-    const clone = clones[cloneIdx]
-    setCloneResult(cloneSelected === clone.correctIndex ? 'correct' : 'incorrect')
-    setCloneAnswers(prev => [...prev, cloneSelected === clone.correctIndex])
-  }
-
-  function nextClone() {
-    if (cloneIdx < 1) { setCloneIdx(cloneIdx + 1); setCloneSelected(-1); setCloneAnswered(false); setCloneResult(null); setCloneFlipped(false); setCloneReported(false) }
-    else { if ([...cloneAnswers].filter(Boolean).length < 1) markDojoAskTeacher(currentCard.id); setChaosMode(false); setClones(null); setCloneFlipped(false); setCloneReported(false); nextCard() }
   }
 
   function nextCard() {
@@ -685,7 +639,7 @@ Return ONLY valid JSON:
     setRefresh(r => r + 1)
   }
 
-  function renderQuestionCard(q, sel, isAnswered, res, onSelect, { centerContent, rightContent, leftContent, onBack: onBack2, encounter, source, sourceId, difficulty, onReportError } = {}) {
+  function renderQuestionCard(q, sel, isAnswered, res, onSelect, { centerContent, rightContent, leftContent, onBack: onBack2, encounter, source, sourceId, onReportError } = {}) {
     const hasPrompt = q.prompt && q.prompt.trim()
     const handleSourceClick = () => {
       if (!sourceId || !onNavigateToQuiz) return
@@ -697,7 +651,6 @@ Return ONLY valid JSON:
         <div className="qt-topbar">
           <div className="qt-timer-area">
             {source && <button className="dojo-meta-source" onClick={handleSourceClick} style={{ color: '#fff', background: 'none', border: 'none', cursor: sourceId ? 'pointer' : 'default', fontSize: '0.85rem' }}>{source}</button>}
-            {difficulty && <span className="dojo-clone-diff" data-diff={difficulty}>{difficulty.toUpperCase()}</span>}
           </div>
           <div className="qt-center-group" />
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, justifySelf: 'end' }}>
@@ -770,53 +723,6 @@ Return ONLY valid JSON:
           <span className="dojo-card-back-icon">{CARD_GLYPH[forStrip] || '?'}</span>
           <span className="dojo-card-back-label">Click to reveal</span>
         </div>
-      </div>
-    )
-  }
-
-  if (chaosMode) {
-    return (
-      <div className="dojo-page dojo-chaos">
-        <div className="dojo-chaos-overlay" />
-        {generatingClones ? (
-          <div className="dojo-center-msg">
-            <p className="pixel-heading dojo-chaos-title">SHADOW PRACTICE!</p>
-            <div className="dojo-loading-spinner" />
-            <p className="pixel-heading" style={{ fontSize: '0.7rem', color: '#ff4444', marginTop: 16 }}>Generating practice questions...</p>
-          </div>
-        ) : clones && clones[cloneIdx] ? (
-          <div className="dojo-arena" style={{ width: '90%' }}>
-            <div className="dojo-chaos-header">
-              <span className="pixel-heading" style={{ fontSize: '0.8rem', color: '#ff4444' }}>Shadow Practice {cloneIdx + 1}/2</span>
-            </div>
-            <div className="dojo-deck-wrapper">
-              <div className={`dojo-flip-container ${cloneFlipped ? 'dojo-flipped' : ''}`}>
-                <div className="dojo-flip-inner">
-                  <div className="dojo-flip-front">
-                    {renderCardBack(() => setCloneFlipped(true), 2 - cloneIdx)}
-                  </div>
-                  <div className="dojo-flip-back">
-                    {renderQuestionCard(
-                      clones[cloneIdx], cloneSelected, cloneAnswered, cloneResult,
-                      (oi) => { if (!cloneAnswered) setCloneSelected(oi) },
-                      {
-                        difficulty: clones[cloneIdx].difficulty,
-                        leftContent: !cloneReported
-                          ? <button className="dojo-report-btn" onClick={() => { reportDojoClone(currentCard.id, user.id, cloneIdx); setCloneReported(true) }}>Report</button>
-                          : <span className="dojo-report-done">Reported</span>,
-                        centerContent: cloneAnswered ? <span className={`dojo-feedback-text ${cloneResult === 'correct' ? 'dojo-fb-correct' : 'dojo-fb-wrong'}`}>{cloneResult === 'correct' ? 'Correct!' : 'Incorrect'}</span> : null,
-                        rightContent: !cloneAnswered
-                          ? <button className="qt-submit-btn" disabled={cloneSelected === -1} onClick={handleCloneSubmit}>Submit</button>
-                          : <button className="qt-nav-btn qt-nav-next" onClick={nextClone}>{cloneIdx < 1 ? 'Next' : 'Finish'} &#9654;</button>,
-                        onReportError: () => setReportOpen({ sourceId: currentCard?.sourceId, qIndex: currentCard?.questionIndex || 0, question: currentCard?.question, questionId: currentCard?.questionId })
-                      }
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : null}
       </div>
     )
   }
@@ -939,6 +845,11 @@ Return ONLY valid JSON:
                   // missing one says nothing at all.
                   disabled={n === 0}
                   aria-pressed={strip === id}
+                  // Clicking the one that is already on clears it, which is
+                  // how everything comes back now that there is no Everything
+                  // button. Said in the tooltip because a pressed filter that
+                  // un-presses is only obvious once you have tried it.
+                  title={strip === id ? `Showing ${name} only - click again for all` : `Revise ${name} only`}
                   onClick={() => chooseStrip(strip === id ? null : id)}
                 >
                   <span className="dojo-strip-name">{name}</span>
@@ -946,11 +857,6 @@ Return ONLY valid JSON:
                 </button>
               )
             })}
-            {strip && (
-              <button type="button" className="dojo-strip-all" onClick={() => chooseStrip(null)}>
-                Everything ({allDue.length})
-              </button>
-            )}
           </div>
         )}
         {tab === 'training' && (<>
@@ -1006,8 +912,7 @@ Return ONLY valid JSON:
                             : null,
                           rightContent: !answered
                             ? <button className="qt-submit-btn" disabled={selectedAnswer === -1} onClick={handleSubmitAnswer}>Submit</button>
-                            : result === 'correct' ? <button className="qt-nav-btn qt-nav-next" onClick={nextCard}>Next &#9654;</button>
-                            : !chaosMode ? <span className="dojo-feedback-sub">Entering Shadow Practice...</span> : null,
+                            : <button className="qt-nav-btn qt-nav-next" onClick={nextCard}>Next &#9654;</button>,
                           onReportError: () => setReportOpen({ sourceId: currentCard?.sourceId, qIndex: currentCard?.questionIndex || 0, question: currentCard?.question, questionId: currentCard?.questionId })
                         }
                       )}
