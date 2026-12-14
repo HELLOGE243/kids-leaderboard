@@ -22319,3 +22319,119 @@ form[aria-busy="true"] input, form[aria-busy="true"] select { opacity: 0.6; curs
   .qr-xp-new, .qw-prize-fill { transition: none; }
   .qr-xp-badge.is-up { animation: none; }
 }
+
+/* --- Marking the short answers the assistant could not --------------------
+ *
+ * A dark screen with theme text, like the rest of the teacher's side. The one
+ * light surface is the student's answer, because that is the thing being read
+ * - and it keeps the response face the paper uses, so a teacher is reading the
+ * same shapes the child typed.
+ */
+.sa-page { max-width: 1000px; margin: 0 auto; padding: 18px 16px 60px; }
+.sa-top { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; flex-wrap: wrap; }
+.sa-top-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sa-title { margin: 0; font-size: 1.2rem; color: var(--text); }
+.sa-sub { font-size: 0.78rem; color: var(--text-dim); }
+.sa-empty { font-size: 0.88rem; color: var(--text-dim); padding: 24px 0; }
+.sa-filter { display: flex; align-items: center; gap: 7px; font-size: 0.78rem; color: var(--text-dim); }
+
+.sa-sets { display: flex; flex-direction: column; gap: 9px; }
+.sa-set {
+  display: flex; align-items: center; gap: 14px; text-align: left;
+  padding: 13px 15px; border-radius: 10px; cursor: pointer; font: inherit;
+  color: var(--text); background: var(--bg-card);
+  border: 1.5px solid color-mix(in srgb, var(--text) 12%, transparent);
+}
+.sa-set:hover { border-color: color-mix(in srgb, var(--text) 26%, transparent); }
+/* A paper with marking outstanding is the reason this screen exists, so it is
+   the one that looks different rather than merely sorting first. */
+.sa-set.has-pending { border-color: color-mix(in srgb, var(--warning) 55%, transparent); }
+.sa-set-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sa-set-title { font-weight: 700; font-size: 0.92rem; }
+.sa-set-where { font-size: 0.73rem; color: var(--text-dim); }
+.sa-set-note { font-size: 0.72rem; color: var(--warning); }
+.sa-set-counts { display: flex; align-items: center; gap: 10px; flex: none; }
+.sa-set-total { font-size: 0.73rem; color: var(--text-dim); white-space: nowrap; }
+.sa-badge {
+  font-size: 0.72rem; font-weight: 800; white-space: nowrap;
+  padding: 3px 10px; border-radius: 999px;
+  background: var(--warning); color: #241a00;
+}
+
+.sa-list { display: flex; flex-direction: column; gap: 14px; }
+.sa-item {
+  padding: 15px 17px; border-radius: 11px; background: var(--bg-card);
+  border: 1.5px solid color-mix(in srgb, var(--text) 12%, transparent);
+}
+.sa-item.is-pending { border-color: color-mix(in srgb, var(--warning) 50%, transparent); }
+.sa-item-top {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 10px; padding-bottom: 9px;
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+.sa-who { font-weight: 700; font-size: 0.92rem; color: var(--text); }
+.sa-qn { font-size: 0.76rem; color: var(--text-dim); }
+.sa-worth { font-size: 0.76rem; color: var(--text-dim); margin-left: auto; }
+.sa-state { font-size: 0.72rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+.sa-state-wait { background: color-mix(in srgb, var(--warning) 20%, transparent); color: var(--warning); }
+.sa-state-done { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+
+.sa-q { font-size: var(--size-content); line-height: 1.5; color: var(--text); margin-bottom: 11px; }
+.sa-block { margin-bottom: 11px; }
+.sa-label {
+  font-size: 0.68rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.07em; color: var(--text-dim); margin-bottom: 5px;
+}
+.sa-warn { text-transform: none; letter-spacing: 0; color: var(--warning); font-weight: 600; }
+
+/* The answer itself: paper, because it is what is being read. */
+.sa-answer {
+  padding: 12px 14px; border-radius: 8px; background: #f6efe2; color: #241f2e;
+  font-family: var(--font-response); font-size: 1.02rem; line-height: 1.7;
+  white-space: pre-wrap;
+}
+.sa-ai {
+  padding: 9px 12px; border-radius: 8px;
+  background: color-mix(in srgb, var(--token) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--token) 30%, transparent);
+}
+.sa-ai .sa-label { margin-bottom: 3px; color: var(--token); }
+.sa-ai-comment { font-size: 0.85rem; color: var(--text); line-height: 1.5; }
+.sa-model { font-size: 0.92rem; line-height: 1.6; color: var(--text); }
+.sa-model-ai {
+  padding: 9px 12px; border-radius: 8px;
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--warning) 45%, transparent);
+}
+.sa-model-none {
+  margin: 0; padding: 9px 12px; border-radius: 8px; font-size: 0.85rem;
+  color: var(--text-dim); line-height: 1.55;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.sa-mark {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding-top: 11px;
+  border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+.sa-score-field { display: flex; align-items: center; gap: 7px; font-size: 0.76rem; color: var(--text-dim); }
+.sa-score { width: 72px; }
+.sa-of { white-space: nowrap; }
+.sa-comment { flex: 1 1 240px; min-width: 0; }
+
+/* The student's own view: who marked it, said once and quietly. */
+.qt-shortanswer-by {
+  display: block; font-size: 0.72rem; opacity: 0.75; margin-top: 2px;
+}
+.qt-shortanswer-model-text {
+  margin: 0; font-size: var(--size-content); line-height: 1.6; color: var(--text);
+}
+.qt-shortanswer-model-note {
+  margin: 6px 0 0; font-size: 0.74rem; color: var(--text-dim); line-height: 1.5;
+  font-style: italic;
+}
+
+@media (max-width: 640px) {
+  .sa-worth { margin-left: 0; }
+  .sa-comment { flex-basis: 100%; }
+}

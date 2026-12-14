@@ -40,6 +40,9 @@ import {
   addDojoCard,
   getSharedExplanation,
   saveSharedExplanation,
+  getSharedModelAnswers,
+  saveSharedModelAnswer,
+  getShortAnswerMark,
   markDojoAskTeacher,
   sendQuestionToTeachers,
   getStudentPercentile,
@@ -85,6 +88,7 @@ import { checkExplanation, parseExplanation, generateWordDefinition, generateExp
 import { classCorrectPct } from '../data/classStats.js'
 import TrainingDojoLauncher from '../components/TrainingDojoLauncher.jsx'
 import { subjectOfQuizSet, isQuestionCorrect, isAnswered } from '../data/store.js'
+import * as SA from '../data/shortAnswer.js'
 
 const TRIAL_INSTRUCTIONS = {
   'sel-reading': { heading: 'Selective High School Placement Practice Test', subject: 'Reading', body: `<p><b>INSTRUCTIONS</b></p><p><b>Please read these instructions carefully.</b></p><p>You have <b>45 minutes</b> to complete <b>17 questions</b> in this test.</p><p>For Questions 1–8, choose <b>one</b> correct answer to each question.</p><p>For Question 9, choose the <b>eight</b> correct answers.</p><p>For Questions 10–15, choose <b>one</b> correct answer to each question.</p><p>For Question 16, choose the <b>six</b> correct answers.</p><p>For Question 17, choose the <b>ten</b> correct answers.</p><p>You will <b>not</b> lose marks for incorrect answers, so you should attempt <b>all</b> questions.</p><p>Please note that some words and phrases are in bold in the texts as they are referred to in some questions.</p><p>Calculators and dictionaries are not allowed.</p>` },
@@ -399,6 +403,18 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
   // Draft explanations for matching sub-questions, kept out of state so typing
   // does not re-render the whole review screen on every keystroke.
   const mineDrafts = useRef({})
+  useEffect(() => {
+    let alive = true
+    const id = takingQuiz?.id
+    if (!id || !Array.isArray(resolvedQuestions)) return undefined
+    if (!resolvedQuestions.some((q) => SA.isShortAnswer(q?.type))) return undefined
+    getSharedModelAnswers(id, resolvedQuestions)
+      .then((got) => { if (alive) setShortModels({ setId: id, map: got || {} }) })
+      .catch(() => { if (alive) setShortModels({ setId: id, map: {} }) })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [takingQuiz?.id])
+
   function sendQuestionToTeacher(idx, question) {
     if (!takingQuiz || askedTeacher.has(idx)) return
     // addDojoCard returns the card, not its id: passing the object straight on
@@ -560,6 +576,14 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
   const [rewriteBusy, setRewriteBusy] = useState(false)
   const [rewriteError, setRewriteError] = useState('')
   const [rewriteTick, setRewriteTick] = useState(0)
+  // Model answers the assistant wrote for this paper, for the review screen.
+  // Read once per paper rather than per question: it is one document.
+  //
+  // Keyed by the paper, and read back only when the key still matches. Held as
+  // a bare map it would survive the move to the next paper for as long as the
+  // fetch took, and "what it was looking for" is the one thing on that screen
+  // a student would believe without question.
+  const [shortModels, setShortModels] = useState({ setId: null, map: {} })
   const [markingShort, setMarkingShort] = useState(false)
   // This screen had nothing listening, so the student's own record could land
   // after the first paint and nothing redrew: the papers stayed as they were
@@ -1042,20 +1066,38 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
     const meta = { screenLeaves: screenLeaves.current, lockedOut }
 
     // A short written answer is marked now, against the answer the teacher
-    // wrote for it. The paper is filed either way: a hand-in must never wait on
-    // a network call, so if the marking has not come back in twelve seconds the
-    // answers are filed as written and a teacher can mark them from the
-    // archive. Losing a mark is a nuisance; losing a paper is not.
+    // wrote for it - or, where the teacher wrote none, against one the model
+    // writes and which is then kept for the whole paper so that every student
+    // is marked against the same standard.
+    //
+    // The paper is filed either way: a hand-in must never wait on a network
+    // call, so if the marking has not come back in twelve seconds the answers
+    // are filed as written. Losing a mark is a nuisance; losing a paper is not.
+    //
+    // What changed: anything that comes back unmarked - a timeout, a refusal,
+    // a question the model left out because it could not see the passage - is
+    // now flagged and appears on a teacher's marking queue. It used to be
+    // filed as nought with "waiting to be marked by a teacher" on the
+    // student's screen and nothing anywhere actually waiting.
     const shortOnes = (resolvedQuestions || [])
       .map((q, i) => ({ q, i }))
-      .filter(({ q }) => (q.type || 'multiple-choice') === 'free-response')
+      .filter(({ q }) => SA.isShortAnswer(q.type))
+      .filter(({ i }) => SA.hasWriting(finalAnswers[i]))
     if (shortOnes.length) {
       setMarkingShort(true)
+      // Model answers written for this paper earlier, so the second student to
+      // hand in is marked against the same answer as the first and nobody pays
+      // to write it twice.
+      let shared = {}
+      try {
+        shared = await getSharedModelAnswers(takingQuiz.id, resolvedQuestions)
+      } catch { shared = {} }
+
       const items = shortOnes.map(({ q, i }) => ({
         index: isRedo && redoIndices ? redoIndices[i] : i,
         question: q.text || q.prompt || '',
-        modelAnswer: q.modelAnswer || '',
-        marks: q.marks || 1,
+        modelAnswer: String(q.modelAnswer || '').trim() || shared[i] || '',
+        marks: SA.marksFor(q),
         answer: String(finalAnswers[i]?.text || ''),
       }))
       let given = null
@@ -1065,12 +1107,18 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
           new Promise((resolve) => setTimeout(() => resolve(null), 12000)),
         ])
       } catch { given = null }
-      shortOnes.forEach(({ i }, n) => {
-        const text = String(finalAnswers[i]?.text || '')
-        const mark = given?.[items[n].index]
-        finalAnswers[i] = mark
-          ? { text, score: mark.score, comment: mark.comment }
-          : { text, score: 0, needsMarking: !!text }
+
+      shortOnes.forEach(({ q, i }, n) => {
+        const got = given?.[items[n].index] || null
+        const hadTeacherModel = !!String(q.modelAnswer || '').trim()
+        const usedAiModel = !hadTeacherModel
+        finalAnswers[i] = SA.settleAnswer(
+          q, finalAnswers[i], got, { by: usedAiModel ? 'ai' : 'teacher' })
+        // A model answer the AI had to write is published for the paper, so
+        // the next hand-in reuses it instead of inventing another one.
+        if (got?.modelAnswer && !hadTeacherModel && !shared[i]) {
+          saveSharedModelAnswer(takingQuiz.id, q, i, got.modelAnswer)
+        }
       })
       setMarkingShort(false)
     }
@@ -2581,30 +2629,51 @@ function HomeworkDashboard({ user, onBack, initialNav }) {
                 if (qType === 'free-response') {
                   const given = submittedResult?.answers?.[currentQ]
                   const written = String(given?.text || '')
-                  const worth = q.marks && q.marks > 1 ? q.marks : 1
-                  const awarded = Number(given?.score)
-                  const waiting = !!given?.needsMarking
+                  // The teacher's mark wins wherever there is one. All three
+                  // outcomes - marked, queued, nothing written - are decided in
+                  // data/shortAnswer.js so this screen and the score agree by
+                  // construction rather than by both remembering the rule.
+                  const saMark = submittedResult
+                    ? getShortAnswerMark(submittedResult.id || '', currentQ) : null
+                  const st = SA.statusOf(q, given, saMark)
                   const resultsOut = quizResultsVisible(takingQuiz.id, user.id)
+                  // A model answer written by the AI because the teacher wrote
+                  // none. Shown, because what was being looked for is the most
+                  // useful thing on this screen - but labelled, because a child
+                  // should know whose standard they were measured against.
+                  const aiModel = !String(q.modelAnswer || '').trim()
+                    && shortModels.setId === takingQuiz.id
+                    && shortModels.map[currentQ]
                   return (
                     <div className="qt-review-scroll">
                       <div className="qt-shortanswer-review">
                         {q.prompt && <div className="qt-prompt-display" dangerouslySetInnerHTML={{ __html: q.prompt }} />}
                         <div className="qt-shortanswer-label">Your answer</div>
                         <div className="qt-shortanswer-given">{written || <em>(nothing written)</em>}</div>
-                        {waiting ? (
+                        {st.state === 'queued' ? (
                           <div className="qt-shortanswer-waiting">
-                            This one is waiting to be marked by your teacher.
+                            Your teacher is marking this one. It is on their list
+                            &mdash; it does not count against you until they have.
                           </div>
-                        ) : written ? (
-                          <div className={`qt-shortanswer-mark ${awarded >= worth ? 'is-full' : awarded > 0 ? 'is-part' : 'is-none'}`}>
-                            <strong>{Number.isFinite(awarded) ? awarded : 0} out of {worth}</strong>
-                            {given?.comment && <span className="qt-shortanswer-comment">{given.comment}</span>}
+                        ) : st.state === 'marked' ? (
+                          <div className={`qt-shortanswer-mark ${st.score >= st.marks ? 'is-full' : st.score > 0 ? 'is-part' : 'is-none'}`}>
+                            <strong>{st.score} out of {st.marks}</strong>
+                            {st.by === 'teacher' && <span className="qt-shortanswer-by">marked by your teacher</span>}
+                            {st.comment && <span className="qt-shortanswer-comment">{st.comment}</span>}
                           </div>
                         ) : null}
-                        {resultsOut && q.modelAnswer && (
+                        {resultsOut && (q.modelAnswer || aiModel) && (
                           <div className="qt-shortanswer-model">
                             <div className="qt-shortanswer-label">What it was looking for</div>
-                            <RichText html={q.modelAnswer} />
+                            {q.modelAnswer
+                              ? <RichText html={q.modelAnswer} />
+                              : <p className="qt-shortanswer-model-text">{aiModel}</p>}
+                            {!q.modelAnswer && aiModel && (
+                              <p className="qt-shortanswer-model-note">
+                                Written by the marking assistant, not by your teacher.
+                                Ask them if it does not look right.
+                              </p>
+                            )}
                           </div>
                         )}
                       </div>

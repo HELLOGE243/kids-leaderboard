@@ -110,8 +110,9 @@ service cloud.firestore {
     }
 
     // What a teacher writes here is only ever their marking: the marks and
-    // annotations on a piece of writing, the reports they have dealt with, and
-    // the teaching groups inside their own class. Everything else in these
+    // annotations on a piece of writing, the mark on a short written answer,
+    // the reports they have dealt with, and the teaching groups inside their
+    // own class. Everything else in these
     // documents - courses, quizzes, classes, students, the shop, the term - is
     // the platform itself, and belongs to an admin.
     // Note what is not here: classGroups. A group is what a teacher's code
@@ -119,8 +120,8 @@ service cloud.firestore {
     // into any of them and reach the whole school.
     function teacherMayUpdate(docId) {
       return docId == 'content'
-        && changedKeys().hasOnly(['writingMarks', 'questionReports',
-                                  'explanationReports']);
+        && changedKeys().hasOnly(['writingMarks', 'shortAnswerMarks',
+                                  'questionReports', 'explanationReports']);
     }
 
     match /appData/{docId} {

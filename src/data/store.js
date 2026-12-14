@@ -29,6 +29,7 @@ import { getFirestoreCache, saveToFirestore, isDataReady, onDataChange, onBroadc
 import { initRefusal, profileSeed } from './writeGuard.js'
 import { questionCorrectness } from './classStats.js'
 import { teacherScope, classInScope, studentInScope } from './teacherScope.js'
+import * as SA from './shortAnswer.js'
 import { CHAPTER_TOKENS } from './bookReader.js'
 
 export { onDataChange, onBroadcast, sendBroadcast, loadContacts, isDataReady }
@@ -147,6 +148,7 @@ function buildData(data) {
       if (s.battlegroundsLastActive === undefined) s.battlegroundsLastActive = null
     }
     if (!data.writingMarks) data.writingMarks = []
+    if (!data.shortAnswerMarks) data.shortAnswerMarks = []
     if (!data.dojoCards) data.dojoCards = []
     if (!data.dojoClones) data.dojoClones = []
     if (!data.dojoKills) data.dojoKills = {}
@@ -166,7 +168,7 @@ function buildData(data) {
     }
     return data
   }
-  return { organisations: {}, teachers: {}, students: {}, classes: {}, scores: [], testEvents: [], eventTemplates: [], shopItems: [], shopCategories: [], purchases: [], avatarPool: [], topics: [], quizzes: [], quizAttempts: [], importedQuizSets: [], courses: [], homeworkAttempts: [], homeworkStarts: [], shopPools: [], lootChestPool: [], voucherConfig: {}, battlegroundsData: { wagers: [] }, questionReports: [], explanationReports: [], quizFolders: [], leaderboardSnapshots: [], writingMarks: [], vocabBank: [], smsLog: [], notificationPrefs: {} }
+  return { organisations: {}, teachers: {}, students: {}, classes: {}, scores: [], testEvents: [], eventTemplates: [], shopItems: [], shopCategories: [], purchases: [], avatarPool: [], topics: [], quizzes: [], quizAttempts: [], importedQuizSets: [], courses: [], homeworkAttempts: [], homeworkStarts: [], shopPools: [], lootChestPool: [], voucherConfig: {}, battlegroundsData: { wagers: [] }, questionReports: [], explanationReports: [], quizFolders: [], leaderboardSnapshots: [], writingMarks: [], shortAnswerMarks: [], vocabBank: [], smsLog: [], notificationPrefs: {} }
 }
 
 // --- loadData cache ---------------------------------------------------------
@@ -2651,6 +2653,7 @@ export function deleteImportedQuizSet(id) {
   data.questionReports = (data.questionReports || []).filter(r => r.quizSetId !== id)
   if (removedAttemptIds.size > 0) {
     data.writingMarks = (data.writingMarks || []).filter(m => !removedAttemptIds.has(m.attemptId))
+    data.shortAnswerMarks = (data.shortAnswerMarks || []).filter(m => !removedAttemptIds.has(m.attemptId))
   }
   for (const course of (data.courses || [])) {
     for (const mod of course.modules) {
@@ -3240,7 +3243,11 @@ export function getTrialCourseReport(courseId, studentId) {
     const attempt = myAttempts.find((a) => a.quizSetId === qsId)
     if (!set || !attempt) continue
     set.questions.forEach((q, qi) => {
-      const right = scoreOneQuestion(q, attempt.answers?.[qi]) >= totalMarksForQuestion(q)
+      // The teacher's mark, where there is one. Without it this report judged
+      // a short answer on what the marking assistant gave it and ignored the
+      // teacher who had since overruled that.
+      const tm = teacherMarkFor(attempt.id, qi, q)
+      const right = scoreOneQuestion(q, attempt.answers?.[qi], tm) >= totalMarksForQuestion(q, tm)
       const tags = (q.tags && q.tags.length) ? q.tags : typeTagsFor(q)
       for (const t of tags || []) {
         if (!tally[t]) tally[t] = { id: t, name: tagMap[t]?.name || t, subject: tagMap[t]?.subject || subjectForQuizSet(set), asked: 0, right: 0 }
@@ -3396,11 +3403,11 @@ function scoreOneQuestion(q, answer, writingMark) {
   // wrote, at the moment the paper is handed in, and the mark it gave travels
   // with the answer. Scoring stays arithmetic, which is what everything that
   // re-scores a paper - a re-mark, a revision, a report - depends on.
-  if (type === 'free-response') {
-    const given = Number(answer?.score)
-    if (!Number.isFinite(given)) return 0
-    return Math.max(0, Math.min(given, freeResponseMarks(q)))
-  }
+  // A short written answer: the teacher's mark if they have given one, the
+  // model's if not, and nought while it is waiting on a teacher. All three
+  // decisions are in data/shortAnswer.js, which is pure and tested - the
+  // arithmetic here stays arithmetic, which is what every re-score depends on.
+  if (type === 'free-response') return SA.scoreOf(q, answer, writingMark)
   if (type === 'multiple-choice' || type === 'multi-description') return answer === q.correctIndex ? 1 : 0
   if (type === 'dropdown-cloze') {
     if (!Array.isArray(answer) || !q.blanks) return 0
@@ -3429,7 +3436,9 @@ function markPaper(questions, answers, attemptId, questionIndices) {
   // A writing question is worth nothing until a teacher marks it, and its mark
   // once given, so the mark has to be in hand for the question to be judged at
   // all - otherwise every unmarked piece of writing reads as full marks.
-  const mark = (i) => (attemptId ? getWritingMark(attemptId, i) : null)
+  // Whichever kind of mark this question takes. Both are keyed the same way
+  // and only one can ever exist for a given question, so one lookup serves.
+  const mark = (i) => (attemptId ? teacherMarkFor(attemptId, i, questions?.[i]) : null)
   const list = questionCorrectness(
     questions, answers,
     (q, a, i) => scoreOneQuestion(q, a, mark(i)),
@@ -3457,8 +3466,7 @@ function totalMarksForQuestion(q, writingMark) {
 
 /** What a short written answer is worth. One mark unless the teacher says more. */
 export function freeResponseMarks(q) {
-  const n = Number(q?.marks)
-  return Number.isFinite(n) && n > 0 ? Math.round(n) : 1
+  return SA.marksFor(q)
 }
 
 /**
@@ -3483,6 +3491,78 @@ export function writingMarkFor(attemptId, questionIndex) {
   return (loadData().writingMarks || []).find(
     (m) => m.attemptId === attemptId && m.questionIndex === questionIndex
   ) || null
+}
+
+/** A teacher's mark on one short written answer, or null. */
+export function getShortAnswerMark(attemptId, questionIndex) {
+  return (loadData().shortAnswerMarks || []).find(
+    (m) => m.attemptId === attemptId && m.questionIndex === questionIndex
+  ) || null
+}
+
+/**
+ * Whichever kind of teacher mark a question takes.
+ *
+ * Writing is marked against a rubric and short answers out of a mark or two,
+ * so the two are kept in separate arrays - but every place that scores a paper
+ * wants the same thing: "has a teacher marked question i of this attempt".
+ * One lookup, so a new call site cannot ask the wrong one.
+ */
+export function teacherMarkFor(attemptId, questionIndex, question) {
+  if (!attemptId) return null
+  const type = question?.type || 'multiple-choice'
+  if (SA.isShortAnswer(type)) return getShortAnswerMark(attemptId, questionIndex)
+  if (isWritingType(type)) return writingMarkFor(attemptId, questionIndex)
+  return null
+}
+
+/**
+ * A teacher's mark on a short written answer.
+ *
+ * Kept apart from the answer rather than written over it, exactly as a writing
+ * mark is, and for the same two reasons. The answer lives in the student's own
+ * record, which the student's own browser rewrites whole whenever they answer
+ * anything - a mark stored there would be wiped by a reopened tab. And keeping
+ * them apart means the model's mark stays visible as what it was, with the
+ * teacher's as what counts, rather than one quietly becoming the other.
+ */
+export function saveShortAnswerMark({
+  attemptId, questionIndex, studentId, quizSetId, teacherId, orgId,
+  score, comment, marks,
+}) {
+  if (!attemptId || !studentId) return null
+  const data = loadData()
+  if (!data.shortAnswerMarks) data.shortAnswerMarks = []
+  const existing = data.shortAnswerMarks.findIndex(
+    (m) => m.attemptId === attemptId && m.questionIndex === questionIndex)
+  const mark = {
+    id: existing >= 0 ? data.shortAnswerMarks[existing].id : 'sa-' + generateId(6),
+    attemptId,
+    questionIndex,
+    studentId: String(studentId),
+    quizSetId,
+    teacherId,
+    orgId,
+    score: SA.clampScore(score, marks),
+    comment: String(comment || '').slice(0, 1000),
+    date: new Date().toISOString(),
+  }
+  if (existing >= 0) data.shortAnswerMarks[existing] = mark
+  else data.shortAnswerMarks.push(mark)
+  saveData(data)
+  // The mark is part of the student's score, not a note beside it.
+  applyWritingMarkToAttempt(attemptId, studentId)
+  return mark
+}
+
+/** Takes a short-answer mark back off, putting the answer back on the queue. */
+export function clearShortAnswerMark(attemptId, questionIndex, studentId) {
+  const data = loadData()
+  data.shortAnswerMarks = (data.shortAnswerMarks || []).filter(
+    (m) => !(m.attemptId === attemptId && m.questionIndex === questionIndex))
+  saveData(data)
+  applyWritingMarkToAttempt(attemptId, studentId)
+  return true
 }
 
 function screenMeta(meta) {
@@ -3770,9 +3850,9 @@ export function injectAnswersIntoAttempt(quizSetId, studentId, answers, by) {
         changes.push({ question: i + 1, from: was === undefined ? null : was, to: now === undefined ? null : now })
         changed++
       }
-      // A writing question keeps whatever mark a teacher gave it; injecting an
-      // answer elsewhere must not quietly zero it.
-      const mark = getWritingMark(attempt.id, i)
+      // A writing question, or a short answer, keeps whatever mark a teacher
+      // gave it; injecting an answer elsewhere must not quietly zero it.
+      const mark = teacherMarkFor(attempt.id, i, q)
       score += scoreOneQuestion(q, now, mark)
       total += totalMarksForQuestion(q, mark)
     })
@@ -3961,6 +4041,61 @@ export function saveSharedExplanation(quizSetId, question, questionIndex, payloa
   return saveAiExplanation(quizSetId, explanationKey(question, questionIndex), {
     general: payload.general || '',
     options: payload.options || {},
+    fp: questionFingerprint(question),
+    at: Date.now(),
+  })
+}
+
+/**
+ * A model answer the AI wrote for a question nobody wrote one for.
+ *
+ * Kept in the shared explanation document, which is the one place in this app
+ * that any signed-in user may write and everybody reads - it exists so that
+ * "the first student to ask pays for the generation, everyone after reads it",
+ * and a model answer is exactly that shape of thing.
+ *
+ * It could not go on the question itself: quizSets is admin-write only, and a
+ * student handing in a paper is not an admin. It must not go on the student's
+ * own answer either, or every child in the class is marked against a different
+ * invented standard for the same question - which is the whole reason this is
+ * written once and shared rather than generated per hand-in.
+ *
+ * Keyed in its own namespace so it cannot collide with the explanation for the
+ * same question, and fingerprinted like one: a question whose wording has been
+ * changed since is a different question, and its old model answer is wrong.
+ *
+ * @returns {Promise<string>} the answer, or '' if none has been written
+ */
+export async function getSharedModelAnswer(quizSetId, question, questionIndex) {
+  if (!quizSetId) return ''
+  const all = await loadAiExplanations(quizSetId)
+  const entry = all[`model_${explanationKey(question, questionIndex)}`]
+  if (!entry) return ''
+  if (entry.fp && entry.fp !== questionFingerprint(question)) return ''
+  return String(entry.modelAnswer || '')
+}
+
+/** Every AI-written model answer held for a paper, by question index. */
+export async function getSharedModelAnswers(quizSetId, questions) {
+  if (!quizSetId) return {}
+  const all = await loadAiExplanations(quizSetId)
+  const out = {}
+  ;(questions || []).forEach((q, i) => {
+    const entry = all[`model_${explanationKey(q, i)}`]
+    if (!entry) return
+    if (entry.fp && entry.fp !== questionFingerprint(q)) return
+    if (entry.modelAnswer) out[i] = String(entry.modelAnswer)
+  })
+  return out
+}
+
+/** Publishes a model answer the AI wrote, for every later marking to reuse. */
+export function saveSharedModelAnswer(quizSetId, question, questionIndex, modelAnswer) {
+  const text = String(modelAnswer || '').trim()
+  if (!quizSetId || !text) return Promise.resolve(false)
+  return saveAiExplanation(quizSetId, `model_${explanationKey(question, questionIndex)}`, {
+    modelAnswer: text,
+    by: 'ai',
     fp: questionFingerprint(question),
     at: Date.now(),
   })
@@ -6693,6 +6828,127 @@ export function getWritingSubmissions(quizSetId, orgId, opts = {}) {
     }
   }
   return submissions.sort((a, b) => new Date(b.date) - new Date(a.date))
+}
+
+/**
+ * The short written answers on one paper that a teacher still has to mark.
+ *
+ * Mirrors getWritingSubmissions, including its scoping rule: given the groups
+ * a teacher holds, only their own students' work comes back. That filter is
+ * not optional and is not left to whichever students happen to be loaded -
+ * collectStudentArray falls back to the top-level arrays for any student it
+ * has no cache for, so "we only preloaded her groups" was never the guarantee
+ * it looked like.
+ *
+ * @param {string} quizSetId
+ * @param {string} orgId
+ * @param {object} [opts] groupIds, and `pendingOnly` to list only what is
+ *   waiting rather than everything that has ever been marked
+ * @returns {Array<object>} newest first
+ */
+export function getShortAnswerSubmissions(quizSetId, orgId, opts = {}) {
+  const data = loadData()
+  const set = data.importedQuizSets.find((s) => s.id === quizSetId)
+  if (!set) return []
+  const scope = teacherScope(data.classGroups || [], opts.groupIds)
+  const indices = set.questions
+    .map((q, i) => (SA.isShortAnswer(q.type) ? i : -1))
+    .filter((i) => i >= 0)
+  if (!indices.length) return []
+
+  const inSet = (a) => a.quizSetId === quizSetId && (!orgId || !a.orgId || a.orgId === orgId)
+  const all = [
+    ...collectStudentArray('homeworkAttempts').filter(inSet),
+    ...collectStudentArray('homeworkRedos').filter(inSet),
+  ]
+
+  const out = []
+  for (const att of all) {
+    if (!studentInScope(scope, att.studentId)) continue
+    const student = data.students[att.studentId]
+    if (!student) continue
+    for (const qi of indices) {
+      const answer = att.answers?.[qi]
+      // Nothing written is nothing to mark. These papers often offer a choice
+      // of questions and expect one answer.
+      if (!SA.hasWriting(answer)) continue
+      const mark = getShortAnswerMark(att.id, qi)
+      const status = SA.statusOf(set.questions[qi], answer, mark)
+      if (opts.pendingOnly && status.state !== 'queued') continue
+      out.push({
+        attemptId: att.id,
+        questionIndex: qi,
+        studentId: att.studentId,
+        studentName: fullName(student),
+        studentAvatar: student.avatar,
+        question: set.questions[qi],
+        quizSetId,
+        answer: String(answer?.text || ''),
+        // What the model made of it, kept visible beside the teacher's own
+        // view rather than replaced by it.
+        aiScore: Number.isFinite(Number(answer?.score)) ? Number(answer.score) : null,
+        aiComment: String(answer?.comment || ''),
+        modelByAi: answer?.modelBy === 'ai',
+        marks: status.marks,
+        status: status.state,
+        markedBy: status.by,
+        score: status.score,
+        comment: status.comment,
+        mark: mark || null,
+        date: att.date,
+      })
+    }
+  }
+  return out.sort((a, b) => new Date(b.date) - new Date(a.date))
+}
+
+/**
+ * Papers with short answers a teacher could mark, newest submission first.
+ *
+ * Mirrors getQuizSetsWithWriting. `pendingCount` is what the badge shows, and
+ * it is counted rather than stored: a count on the attempt would be a second
+ * record of the same fact, and the first one to fail to save would be the one
+ * everybody reads.
+ */
+export function getQuizSetsWithShortAnswers(orgId, opts = {}) {
+  const data = loadData()
+  const scope = teacherScope(data.classGroups || [], opts.groupIds)
+  return (data.importedQuizSets || []).filter((s) => {
+    if (orgId && s.orgId && s.orgId !== orgId) return false
+    return (s.questions || []).some((q) => SA.isShortAnswer(q.type))
+  }).map((s) => {
+    const loc = findQuizSetLocation(s.id)
+    const course = loc ? (data.courses || []).find((c) => c.id === loc.courseId) : null
+    const cls = course ? (data.classes || {})[course.classId] : null
+    const mod = course && loc ? (course.modules || []).find((m) => m.id === loc.moduleId) : null
+    if (!classInScope(scope, course?.classId)) return null
+    const subs = getShortAnswerSubmissions(s.id, orgId, opts)
+    if (scope && subs.length === 0) return null
+    return {
+      id: s.id,
+      title: s.friendlyTitle || s.rawTitle || s.name || 'Untitled quiz',
+      courseName: course?.name || '',
+      className: cls?.name || '',
+      moduleName: mod?.name || '',
+      submissionCount: subs.length,
+      pendingCount: subs.filter((x) => x.status === 'queued').length,
+      aiModelCount: subs.filter((x) => x.modelByAi).length,
+      courseId: course?.id || null,
+      lastSubmittedAt: subs[0]?.date || null,
+    }
+  }).filter(Boolean).sort((a, b) => {
+    if (a.pendingCount !== b.pendingCount) return b.pendingCount - a.pendingCount
+    if (a.lastSubmittedAt && b.lastSubmittedAt) return new Date(b.lastSubmittedAt) - new Date(a.lastSubmittedAt)
+    if (a.lastSubmittedAt) return -1
+    if (b.lastSubmittedAt) return 1
+    return a.title.localeCompare(b.title)
+  })
+}
+
+/** How many short answers are waiting on a teacher across everything. */
+export function pendingShortAnswerCount(orgId, opts = {}) {
+  return getQuizSetsWithShortAnswers(orgId, opts)
+    .reduce((n, s) => n + s.pendingCount, 0)
 }
 
 /**

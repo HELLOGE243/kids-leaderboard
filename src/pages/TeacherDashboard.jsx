@@ -6,6 +6,7 @@ import QuizBuilder from './QuizBuilder.jsx'
 import ClassQuizBrowser from '../components/ClassQuizBrowser.jsx'
 import CourseBuilder from './CourseBuilder.jsx'
 import WritingReview from './WritingReview.jsx'
+import ShortAnswerReview from './ShortAnswerReview.jsx'
 import NotificationsPanel from './NotificationsPanel.jsx'
 import AddStudentForm from '../components/AddStudentForm.jsx'
 import { authedFetch } from '../data/auth.js'
@@ -72,6 +73,7 @@ import {
   getStudentsMissingParentEmail,
   loadContacts,
   getAllStudentReports,
+  pendingShortAnswerCount,
   resolveQuestionReport,
   resolveExplanationReport,
   getImportedQuizSet,
@@ -182,6 +184,7 @@ function TeacherDashboard({ teacher, isAdmin, onLogout }) {
   const [coursePlace, setCoursePlace] = useState(null)
   const [showCourseBuilder, setShowCourseBuilder] = useState(false)
   const [showWritingReview, setShowWritingReview] = useState(false)
+  const [showShortAnswers, setShowShortAnswers] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showReports, setShowReports] = useState(false)
   const [addingStudent, setAddingStudent] = useState(false)
@@ -369,6 +372,7 @@ function TeacherDashboard({ teacher, isAdmin, onLogout }) {
   if (browseClassId && org) return <ClassQuizBrowser classId={browseClassId} orgId={org.id} onBack={() => setBrowseClassId(null)} />
   if (showQuizBuilder && org) return <QuizBuilder orgId={org.id} onBack={() => { setShowQuizBuilder(false); setEditQuizId(null); if (coursePlace) setShowCourseBuilder(true) }} initialEditQuizId={editQuizId} onSave={coursePlace ? () => { setShowQuizBuilder(false); setEditQuizId(null); setShowCourseBuilder(true) } : undefined} />
   if (showWritingReview && org) return <WritingReview orgId={org.id} teacherId={teacher.id} onBack={() => setShowWritingReview(false)} />
+  if (showShortAnswers && org) return <ShortAnswerReview orgId={org.id} teacherId={teacher.id} onBack={() => setShowShortAnswers(false)} />
   if (showNotifications && org) return <NotificationsPanel orgId={org.id} onBack={() => setShowNotifications(false)} />
   if (showNewsfeed && org) return <NewsfeedManager orgId={org.id} onBack={() => setShowNewsfeed(false)} />
   if (showShopAdmin && org) return <ShopAdmin orgId={org.id} onBack={() => setShowShopAdmin(false)} />
@@ -388,6 +392,10 @@ function TeacherDashboard({ teacher, isAdmin, onLogout }) {
   const lockouts = reportsLoaded ? getRecentLockouts(org?.id, 7) : []
   const missingParentEmail = reportsLoaded ? getStudentsMissingParentEmail(org?.id) : []
   const attentionCount = pendingApprovalStudents.length + pendingOrders.length + onHoldOrders.length + lockouts.length + (missingParentEmail.length ? 1 : 0)
+  // Short answers the marking assistant could not mark. Counted here so the
+  // nav can say so: a queue nobody can see is the fault this whole feature
+  // exists to fix, and a screen you have to think to open is nearly as quiet.
+  const shortAnswersWaiting = org && reportsLoaded ? pendingShortAnswerCount(org.id) : 0
   const allReports = org ? getAllStudentReports(org.id) : []
   const openReports = allReports.filter((r) => !r.resolved)
 
@@ -395,6 +403,7 @@ function TeacherDashboard({ teacher, isAdmin, onLogout }) {
     ['Courses', () => setShowCourseBuilder(true)],
     ['Quizzes', () => setShowQuizBuilder(true)],
     ['Writing Review', () => setShowWritingReview(true)],
+    [shortAnswersWaiting ? `Short answers (${shortAnswersWaiting})` : 'Short answers', () => setShowShortAnswers(true)],
     [openReports.length ? `Question reports (${openReports.length})` : 'Question reports', () => setShowReports(true)],
     ['Notifications', () => setShowNotifications(true)],
     ['Newsfeed', () => setShowNewsfeed(true)],

@@ -493,7 +493,7 @@ Return ONLY a JSON object:
 }
 
 /**
- * Marks short written answers against the answers the teacher wrote.
+ * Marks short written answers, and writes the model answer where there is none.
  *
  * Every question on the paper goes in one request, because a paper is handed in
  * all at once and a student should not wait on a round trip per question. The
@@ -501,34 +501,70 @@ Return ONLY a JSON object:
  * is testing whether they know the thing, not whether they phrased it the way
  * the teacher did.
  *
- * @param {Array<{index:number, question:string, modelAnswer:string, marks:number, answer:string}>} items
- * @returns {Promise<Record<number, {score:number, comment:string}>>} by question index
+ * WRITING THE MODEL ANSWER
+ *
+ * A question whose teacher never wrote a model answer used to be sent anyway,
+ * with the reference answer in the prompt simply blank - so the model was asked
+ * to compare a child's answer against nothing, and awarded marks out of it,
+ * because there is always a number. Nobody could tell afterwards which marks
+ * had been awarded against a real standard and which against an empty string.
+ *
+ * Now the model is asked to write the answer first and say what it wrote. It
+ * comes back so the caller can keep it for the whole paper rather than letting
+ * every student be marked against a different invented standard, and so it can
+ * be shown to the student as what was being looked for and to a teacher as
+ * something to check. It is asked for in the same request as the marking: a
+ * second round trip would double what a hand-in waits on, and the model has to
+ * decide what the answer is in order to mark it either way.
+ *
+ * @param {Array<{index:number, question:string, modelAnswer:string,
+ *   marks:number, answer:string}>} items modelAnswer may be empty, in which
+ *   case one is written
+ * @returns {Promise<Record<number, {score:number, comment:string,
+ *   modelAnswer?:string}>>} by question index. An index missing from the result
+ *   is one the caller must queue - see settleAnswer in data/shortAnswer.js.
  */
 export async function markShortAnswers(items) {
   const asked = (items || []).filter((it) => String(it.answer || '').trim())
   if (!asked.length) return {}
 
-  const body = asked.map((it) => `Question ${it.index + 1} (worth ${it.marks} mark${it.marks === 1 ? '' : 's'}):
-${plainWords(it.question)}
+  const needsModel = (it) => !String(it.modelAnswer || '').trim()
 
+  const body = asked.map((it) => {
+    const head = `Question ${it.index + 1} (worth ${it.marks} mark${it.marks === 1 ? '' : 's'}):
+${plainWords(it.question)}`
+    const reference = needsModel(it)
+      ? `
+NO ANSWER WAS WRITTEN FOR THIS QUESTION. Work out the answer yourself from the
+question and the passage it refers to, write it as a marking guide would, and
+return it as "modelAnswer". Mark the student against that.`
+      : `
 The answer it should contain:
-${plainWords(it.modelAnswer)}
+${plainWords(it.modelAnswer)}`
+    return `${head}${reference}
 
 What the student wrote:
-${String(it.answer).slice(0, 1500)}`).join('\n\n---\n\n')
+${String(it.answer).slice(0, 1500)}`
+  }).join('\n\n---\n\n')
+
+  const anyMissing = asked.some(needsModel)
 
   const prompt = `You are marking short written answers on a Year 5-6 test. For each one, compare what the student wrote against the answer the teacher gave, and award the marks.
 
 Mark on substance, not on wording. A student who has the right idea in their own words, or with a spelling slip, or more briefly than the teacher's answer, has earned the marks. A student who contradicts the answer, misses the part that was being tested, or writes something that only sounds similar has not. Where a question carries more than one mark, award part of them for an answer that gets part of the way.
 
-Then write one short sentence to the student about it - warm, specific, and about their answer rather than about the marking.
+Then write one short sentence to the student about it - warm, specific, and about their answer rather than about the marking.${anyMissing ? `
+
+Some of these questions have no answer written for them. For each of those, work out the correct answer first and return it as "modelAnswer" - one or two sentences, saying what a correct answer has to contain, in the form a marking guide would use. Then mark the student against the answer you wrote. Do not return "modelAnswer" for a question that already has one.
+
+If a question cannot be answered from what you have been given - it refers to a passage, a picture or a diagram you cannot see - do not guess. Leave that question out of your reply entirely. A question left out is given to a teacher to mark, which is the right outcome; a guessed answer marked against a guessed standard is not.` : ''}
 
 ${body}
 
 Return ONLY a JSON object keyed by question number as written above:
 {
   "1": { "score": 1, "comment": "..." },
-  "2": { "score": 0, "comment": "..." }
+  "2": { "score": 0, "comment": "...", "modelAnswer": "..." }
 }`
 
   try {
@@ -551,11 +587,19 @@ Return ONLY a JSON object keyed by question number as written above:
     const out = {}
     for (const it of asked) {
       const got = parsed[String(it.index + 1)]
+      // Left out on purpose, or lost. Either way the caller queues it rather
+      // than filing a nought - which is why this skips instead of defaulting.
       if (!got) continue
       const score = Number(got.score)
+      if (!Number.isFinite(score)) continue
+      const written = String(got.modelAnswer || '').trim()
       out[it.index] = {
-        score: Number.isFinite(score) ? Math.max(0, Math.min(Math.round(score), it.marks)) : 0,
+        score: Math.max(0, Math.min(Math.round(score), it.marks)),
         comment: String(got.comment || ''),
+        // Only where one was actually needed. A model that returns a model
+        // answer for a question that already had one must not overwrite the
+        // teacher's.
+        ...(written && needsModel(it) ? { modelAnswer: written } : {}),
       }
     }
     return out
